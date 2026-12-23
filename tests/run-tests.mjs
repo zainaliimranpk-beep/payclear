@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import {
-  COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT,
+  COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
   calendarGrid, calendarItemsForDate, calendarMonthTotals, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtExtraSimulation, debtOrder, debtProjection, debtSummary,
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, storageNames, shiftMonth, todayISO,
+  decodeShare, encodeShare, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -590,6 +590,61 @@ check("v5: name personalization defaults and demo name", () => {
   assert.equal(demoState().settings.name, "Alex");
   const restored = parseBackup(JSON.stringify({ state: { ...defaultState(), settings: { name: "Sam" } } }));
   assert.equal(restored.settings.name, "Sam");
+});
+
+
+check("share: encode/decode round-trip with demo-sized state", () => {
+  const s = demoState();
+  const link = shareLink("https://example.test/app?space=pc-secret#old", s);
+  assert.ok(link.startsWith("https://example.test/app#share=1."));
+  assert.ok(!link.includes("pc-secret"), "sender space id must not leak");
+  console.log(`      demo share link length: ${link.length} chars (warn over ${SHARE_LINK_MAX})`);
+  assert.ok(link.length < SHARE_LINK_MAX);
+  const back = decodeShare(link.split("#share=")[1]);
+  assert.equal(back.state.transactions.length, s.transactions.length);
+  assert.equal(computeSafe(back.state).safeMinor, toMinor(400));
+  assert.equal(back.state.settings.demo, false);
+});
+
+check("share: sensitive fields stripped, no bank details in payload", () => {
+  const s = demoState();
+  s.settings.etsyLink = "https://etsy.example/shop";
+  s.bankPassword = "hunter2";
+  s.account.accountNumber = "12345678";
+  const payload = encodeShare(s);
+  assert.ok(!payload.includes("hunter2") && !payload.includes("12345678"));
+  const back = decodeShare(payload);
+  assert.equal(back.state.settings.etsyLink, "");
+  assert.equal(back.state.bankPassword, undefined);
+  assert.equal(back.state.account.accountNumber, undefined);
+  assert.equal(shareableState(s).settings.demo, false);
+});
+
+check("share: corrupted or truncated link fails kindly", () => {
+  const payload = encodeShare(demoState());
+  assert.throws(() => decodeShare(payload.slice(0, -30)), /incomplete or damaged/);
+  assert.throws(() => decodeShare(payload.slice(0, 20) + "AAAA" + payload.slice(24)), /incomplete or damaged/);
+  assert.throws(() => decodeShare("not-a-link"), /incomplete or damaged/);
+  assert.throws(() => decodeShare(""), /incomplete or damaged/);
+});
+
+check("share: shared space is isolated from recipient space", () => {
+  const shared = storageNames("shared-abcd1234");
+  const mine = storageNames(null);
+  const personal = storageNames("pc-0123456789abcdef01234567");
+  assert.notEqual(shared.dbName, mine.dbName);
+  assert.notEqual(shared.keyPrefix, mine.keyPrefix);
+  assert.notEqual(shared.dbName, personal.dbName);
+});
+
+check("share: summary text has safe/per-day/bills/totals, no bank details", () => {
+  const text = shareSummaryText(demoState());
+  assert.ok(text.includes("$400"));
+  assert.ok(text.includes("$40 a day"));
+  assert.ok(text.includes("Rent share"));
+  assert.ok(text.includes("Savings:"));
+  assert.ok(text.includes("Debt:"));
+  assert.ok(text.includes("no bank details"));
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

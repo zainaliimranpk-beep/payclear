@@ -1173,3 +1173,189 @@ export function lifeGoalMonthlyTotal(state) {
     .filter((g) => g.status !== "done")
     .reduce((a, g) => a + (g.monthlyContributionMinor || 0), 0);
 }
+
+/* ---------- share access: snapshot link, no server ----------
+   A share link carries a compressed snapshot of the budget in the URL
+   fragment (#share=...). Fragments are never sent to a server. It is a
+   snapshot, not live sync: new changes need a new link. A checksum makes
+   truncated/corrupted links fail kindly instead of loading half a budget. */
+export const SHARE_LINK_MAX = 8000; // beyond this, messaging apps may cut the link
+
+const SENSITIVE_KEY = /bank|password|passwd|pin|iban|swift|routing|cardnumber|card_number|accountnumber|account_number|secret|token/i;
+function stripSensitive(value) {
+  if (Array.isArray(value)) return value.map(stripSensitive);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY.test(k)) continue;
+      out[k] = stripSensitive(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+// The state that goes into a share link: normalized, demo flag off, and
+// anything sensitive-looking removed. PayClear never holds bank details,
+// but strip defensively so a share can never carry them.
+export function shareableState(state) {
+  const clean = parseBackup(JSON.stringify({ state: stripSensitive(state) }));
+  clean.onboarded = true;
+  clean.settings.demo = false;
+  clean.settings.etsyLink = "";
+  clean.settings.lastBackupAt = null;
+  return clean;
+}
+
+function fnv1a(bytes) {
+  let h = 0x811c9dc5;
+  for (const b of bytes) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+// Small LZ77 compressor (pure JS, same in browser and Node tests).
+// Token stream: control <128 = literal run of control+1 bytes;
+// control >=128 = match of control-128+3 bytes, then 2-byte offset-1.
+function lzCompress(input) {
+  const out = [];
+  const table = new Map(); // 3-byte key -> last position
+  let literals = [];
+  const flush = () => {
+    while (literals.length) {
+      const run = literals.splice(0, 128);
+      out.push(run.length - 1, ...run);
+    }
+  };
+  let i = 0;
+  while (i < input.length) {
+    let bestLen = 0, bestOff = 0;
+    if (i + 2 < input.length) {
+      const key = (input[i] << 16) | (input[i + 1] << 8) | input[i + 2];
+      const cand = table.get(key);
+      table.set(key, i);
+      if (cand !== undefined && i - cand <= 65535) {
+        let len = 0;
+        while (i + len < input.length && len < 130 && input[cand + len] === input[i + len]) len++;
+        if (len >= 4) { bestLen = len; bestOff = i - cand; }
+      }
+    }
+    if (bestLen) {
+      flush();
+      out.push(128 + bestLen - 3, (bestOff - 1) >> 8, (bestOff - 1) & 0xff);
+      // Index positions inside the match so later matches stay good.
+      for (let j = i + 1; j < Math.min(i + bestLen, input.length - 2); j++) {
+        table.set((input[j] << 16) | (input[j + 1] << 8) | input[j + 2], j);
+      }
+      i += bestLen;
+    } else {
+      literals.push(input[i]);
+      i++;
+      if (literals.length === 128) flush();
+    }
+  }
+  flush();
+  return Uint8Array.from(out);
+}
+function lzDecompress(input) {
+  const out = [];
+  let i = 0;
+  while (i < input.length) {
+    const control = input[i++];
+    if (control < 128) {
+      const len = control + 1;
+      if (i + len > input.length) throw new Error("bad share data");
+      for (let j = 0; j < len; j++) out.push(input[i++]);
+    } else {
+      const len = control - 128 + 3;
+      if (i + 2 > input.length) throw new Error("bad share data");
+      const off = ((input[i] << 8) | input[i + 1]) + 1;
+      i += 2;
+      if (off > out.length) throw new Error("bad share data");
+      for (let j = 0; j < len; j++) out.push(out[out.length - off]);
+    }
+    if (out.length > 2000000) throw new Error("bad share data");
+  }
+  return Uint8Array.from(out);
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+function bytesToB64url(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
+    s += B64[a >> 2] + B64[((a & 3) << 4) | ((b || 0) >> 4)];
+    if (b !== undefined) s += B64[((b & 15) << 2) | ((c || 0) >> 6)];
+    if (c !== undefined) s += B64[c & 63];
+  }
+  return s;
+}
+function b64urlToBytes(text) {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error("bad share data");
+  const out = [];
+  let acc = 0, bits = 0;
+  for (const ch of text) {
+    acc = (acc << 6) | B64.indexOf(ch);
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 0xff); }
+  }
+  return Uint8Array.from(out);
+}
+
+export function encodeShare(state, sharedOn = todayISO()) {
+  const payload = { app: "PayClear", kind: "share", v: 1, sharedOn, state: shareableState(state) };
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  const body = bytesToB64url(lzCompress(raw));
+  return `1.${body}.${fnv1a(raw)}`;
+}
+
+export function decodeShare(text) {
+  try {
+    const parts = String(text || "").trim().split(".");
+    if (parts.length !== 3 || parts[0] !== "1" || !/^[0-9a-f]{8}$/.test(parts[2])) {
+      throw new Error("bad share data");
+    }
+    const raw = lzDecompress(b64urlToBytes(parts[1]));
+    if (fnv1a(raw) !== parts[2]) throw new Error("bad share data");
+    const payload = JSON.parse(new TextDecoder().decode(raw));
+    if (!payload || payload.app !== "PayClear" || payload.kind !== "share" || !payload.state) {
+      throw new Error("bad share data");
+    }
+    return { state: shareableState(payload.state), sharedOn: payload.sharedOn || null, checksum: parts[2] };
+  } catch {
+    throw new Error("This share link looks incomplete or damaged. Ask the person who sent it to create a fresh link — nothing on your device was changed.");
+  }
+}
+
+export function shareLink(baseUrl, state, sharedOn = todayISO()) {
+  const base = String(baseUrl || "").split(/[?#]/)[0];
+  return `${base}#share=${encodeShare(state, sharedOn)}`;
+}
+
+// Plain-text summary for messaging apps. Read-only; no link, no bank details.
+export function shareSummaryText(state, today = todayISO()) {
+  const cur = state.settings.currency;
+  const fmt = (m) => formatMoney(m, cur);
+  const r = computeSafe(state, today);
+  const bills = state.bills.filter((b) => !b.paid)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 3);
+  const saved = state.goals.reduce((a, g) => a + (g.savedMinor || 0), 0);
+  const savedTarget = state.goals.reduce((a, g) => a + (g.targetMinor || 0), 0);
+  const debt = debtSummary(state);
+  const name = (state.settings.name || "").trim();
+  const lines = [
+    `My PayClear budget${name ? ` (${name})` : ""} — ${today}`,
+    r.isNegative
+      ? `Safe to spend until payday: short by ${fmt(r.shortfallMinor)} (needs a look together)`
+      : `Safe to spend until payday: ${fmt(r.safeMinor)} (about ${fmt(r.perDayMinor)} a day, ${r.days} days)`,
+    `Next payday: ${state.account.nextPayday}`,
+    bills.length
+      ? `Coming bills: ${bills.map((b) => `${b.name} ${fmt(b.amountMinor)} on ${b.dueDate}`).join("; ")}`
+      : "Coming bills: none unpaid",
+    `Savings: ${fmt(saved)}${savedTarget ? ` of ${fmt(savedTarget)} target` : ""}`,
+    debt.totalMinor > 0
+      ? `Debt: ${fmt(debt.totalMinor)} left, minimums ${fmt(debt.minimumsMinor)} a month`
+      : "Debt: none",
+    "Shared from PayClear. Budget numbers only — no bank details.",
+  ];
+  return lines.join("\n");
+}

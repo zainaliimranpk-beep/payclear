@@ -1,4 +1,4 @@
-# PayClear customer access — how demo, personal links and offline copies work
+# PayClear customer access — demo, personal links, share access and offline copies
 
 This note is for the seller. It explains, honestly, what each customer gets
 and what the limits are, so the Etsy listing can promise exactly what the
@@ -10,8 +10,9 @@ app delivers.
    Put this link in the Etsy listing so shoppers can try before buying.
    It opens sample numbers in its own separate demo space (it never touches
    a visitor's real data), clearly labelled as a demo, with **15 free
-   changes**. Every edit counts: adding, editing or deleting entries, bills,
-   goals, categories, theme changes and so on. The banner always shows how
+   changes**. Every real edit counts: adding, editing or deleting entries, bills,
+   goals and categories. View-only actions are free (switching pages,
+   Actual/Budgeted, calendar dates, themes, creating/copying a share link). The banner always shows how
    many free changes are left. At zero, editing pauses with a kind message
    and a button to the Etsy shop (set the real link in Settings or
    `ETSY_LINK` in `calc.js`); looking around stays free. Resetting the demo
@@ -31,6 +32,45 @@ app delivers.
    server, no install, no internet. The same file is also in the repo at
    `offline/PayClear.html` for direct download, and can be regenerated any
    time with `node tools/build-offline.mjs`.
+
+
+## Share access (give any person access to a budget)
+
+Any user can give any other person — partner, family, friend — access to
+see and analyse their budget, **without sharing bank details** (PayClear
+has no bank connection, so there are no bank details to share).
+**More > Share access & backup > Share access > Create my share link.**
+
+How it works, honestly:
+
+- The link carries a **compressed snapshot** of the budget in the part of
+  the URL after `#`. That part is never sent to a server; there is still
+  no account and no shared database.
+- The recipient opens the link and chooses **View it** — the snapshot
+  loads into its own separate space on their device, so their own numbers
+  are never overwritten — or **Copy into my PayClear** (with a warning
+  that it replaces that space), or **Dismiss**.
+- In the shared space they can browse every page. Edits there stay on
+  their device only; they do not go back to the sender.
+- **It is a snapshot, not live sync.** When the sender's budget changes,
+  they send a fresh link. Truly live shared access (both people editing
+  the same budget in real time) would need a server with accounts, which
+  PayClear deliberately does not have — do not promise it in a listing.
+- **Anyone with the link can view the budget numbers in it.** It contains
+  budget numbers only (no bank details, no passwords; sensitive-looking
+  fields are stripped before encoding), but treat it like a key and only
+  send it to someone trusted.
+- A demo-sized budget (80+ history entries) makes a link of about
+  **6,100 characters**. The app warns when a link passes 8,000 characters
+  (very large history) because some messaging apps may cut it off; then
+  sending the **backup file** instead is safer. A damaged or truncated
+  link shows a kind error and changes nothing on the recipient's device
+  (a checksum catches it).
+- There is also a **short text summary** (safe to spend, per day, coming
+  bills, savings/debt totals) to copy into messaging apps.
+- Offline file copy: a share link only opens where the PayClear page
+  itself can be reached. From the offline file, send the backup file or
+  the summary instead; the app says so.
 
 ## Why customers cannot see each other
 

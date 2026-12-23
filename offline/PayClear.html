@@ -667,7 +667,7 @@ details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
         <button type="button" class="side-page" data-view="history">History</button>
         <button type="button" class="side-page" data-view="yearly">Yearly review</button>
         <button type="button" class="side-page" data-view="settings">Appearance &amp; settings</button>
-        <button type="button" class="side-page" data-view="space">Backup &amp; your link</button>
+        <button type="button" class="side-page" data-view="space">Share access &amp; backup</button>
         <button type="button" class="side-page" data-view="about">About &amp; help</button>
       </nav>
       <div class="sidebar-appearance" id="sidebar-appearance"></div>
@@ -686,6 +686,7 @@ details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
       <div id="demo-banner" class="demo-banner" hidden>
         <span><strong>Demo</strong> · sample numbers, not yours.</span>
       </div>
+      <div id="share-banner" class="backup-banner" hidden></div>
       <div id="backup-banner" class="backup-banner" hidden></div>
       <div id="catchup-banner" class="backup-banner" hidden></div>
       <div id="net-banner" class="backup-banner" hidden></div>
@@ -1900,6 +1901,192 @@ function lifeGoalMonthlyTotal(state) {
     .reduce((a, g) => a + (g.monthlyContributionMinor || 0), 0);
 }
 
+/* ---------- share access: snapshot link, no server ----------
+   A share link carries a compressed snapshot of the budget in the URL
+   fragment (#share=...). Fragments are never sent to a server. It is a
+   snapshot, not live sync: new changes need a new link. A checksum makes
+   truncated/corrupted links fail kindly instead of loading half a budget. */
+const SHARE_LINK_MAX = 8000; // beyond this, messaging apps may cut the link
+
+const SENSITIVE_KEY = /bank|password|passwd|pin|iban|swift|routing|cardnumber|card_number|accountnumber|account_number|secret|token/i;
+function stripSensitive(value) {
+  if (Array.isArray(value)) return value.map(stripSensitive);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY.test(k)) continue;
+      out[k] = stripSensitive(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+// The state that goes into a share link: normalized, demo flag off, and
+// anything sensitive-looking removed. PayClear never holds bank details,
+// but strip defensively so a share can never carry them.
+function shareableState(state) {
+  const clean = parseBackup(JSON.stringify({ state: stripSensitive(state) }));
+  clean.onboarded = true;
+  clean.settings.demo = false;
+  clean.settings.etsyLink = "";
+  clean.settings.lastBackupAt = null;
+  return clean;
+}
+
+function fnv1a(bytes) {
+  let h = 0x811c9dc5;
+  for (const b of bytes) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+// Small LZ77 compressor (pure JS, same in browser and Node tests).
+// Token stream: control <128 = literal run of control+1 bytes;
+// control >=128 = match of control-128+3 bytes, then 2-byte offset-1.
+function lzCompress(input) {
+  const out = [];
+  const table = new Map(); // 3-byte key -> last position
+  let literals = [];
+  const flush = () => {
+    while (literals.length) {
+      const run = literals.splice(0, 128);
+      out.push(run.length - 1, ...run);
+    }
+  };
+  let i = 0;
+  while (i < input.length) {
+    let bestLen = 0, bestOff = 0;
+    if (i + 2 < input.length) {
+      const key = (input[i] << 16) | (input[i + 1] << 8) | input[i + 2];
+      const cand = table.get(key);
+      table.set(key, i);
+      if (cand !== undefined && i - cand <= 65535) {
+        let len = 0;
+        while (i + len < input.length && len < 130 && input[cand + len] === input[i + len]) len++;
+        if (len >= 4) { bestLen = len; bestOff = i - cand; }
+      }
+    }
+    if (bestLen) {
+      flush();
+      out.push(128 + bestLen - 3, (bestOff - 1) >> 8, (bestOff - 1) & 0xff);
+      // Index positions inside the match so later matches stay good.
+      for (let j = i + 1; j < Math.min(i + bestLen, input.length - 2); j++) {
+        table.set((input[j] << 16) | (input[j + 1] << 8) | input[j + 2], j);
+      }
+      i += bestLen;
+    } else {
+      literals.push(input[i]);
+      i++;
+      if (literals.length === 128) flush();
+    }
+  }
+  flush();
+  return Uint8Array.from(out);
+}
+function lzDecompress(input) {
+  const out = [];
+  let i = 0;
+  while (i < input.length) {
+    const control = input[i++];
+    if (control < 128) {
+      const len = control + 1;
+      if (i + len > input.length) throw new Error("bad share data");
+      for (let j = 0; j < len; j++) out.push(input[i++]);
+    } else {
+      const len = control - 128 + 3;
+      if (i + 2 > input.length) throw new Error("bad share data");
+      const off = ((input[i] << 8) | input[i + 1]) + 1;
+      i += 2;
+      if (off > out.length) throw new Error("bad share data");
+      for (let j = 0; j < len; j++) out.push(out[out.length - off]);
+    }
+    if (out.length > 2000000) throw new Error("bad share data");
+  }
+  return Uint8Array.from(out);
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+function bytesToB64url(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
+    s += B64[a >> 2] + B64[((a & 3) << 4) | ((b || 0) >> 4)];
+    if (b !== undefined) s += B64[((b & 15) << 2) | ((c || 0) >> 6)];
+    if (c !== undefined) s += B64[c & 63];
+  }
+  return s;
+}
+function b64urlToBytes(text) {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error("bad share data");
+  const out = [];
+  let acc = 0, bits = 0;
+  for (const ch of text) {
+    acc = (acc << 6) | B64.indexOf(ch);
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 0xff); }
+  }
+  return Uint8Array.from(out);
+}
+
+function encodeShare(state, sharedOn = todayISO()) {
+  const payload = { app: "PayClear", kind: "share", v: 1, sharedOn, state: shareableState(state) };
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  const body = bytesToB64url(lzCompress(raw));
+  return `1.${body}.${fnv1a(raw)}`;
+}
+
+function decodeShare(text) {
+  try {
+    const parts = String(text || "").trim().split(".");
+    if (parts.length !== 3 || parts[0] !== "1" || !/^[0-9a-f]{8}$/.test(parts[2])) {
+      throw new Error("bad share data");
+    }
+    const raw = lzDecompress(b64urlToBytes(parts[1]));
+    if (fnv1a(raw) !== parts[2]) throw new Error("bad share data");
+    const payload = JSON.parse(new TextDecoder().decode(raw));
+    if (!payload || payload.app !== "PayClear" || payload.kind !== "share" || !payload.state) {
+      throw new Error("bad share data");
+    }
+    return { state: shareableState(payload.state), sharedOn: payload.sharedOn || null, checksum: parts[2] };
+  } catch {
+    throw new Error("This share link looks incomplete or damaged. Ask the person who sent it to create a fresh link — nothing on your device was changed.");
+  }
+}
+
+function shareLink(baseUrl, state, sharedOn = todayISO()) {
+  const base = String(baseUrl || "").split(/[?#]/)[0];
+  return `${base}#share=${encodeShare(state, sharedOn)}`;
+}
+
+// Plain-text summary for messaging apps. Read-only; no link, no bank details.
+function shareSummaryText(state, today = todayISO()) {
+  const cur = state.settings.currency;
+  const fmt = (m) => formatMoney(m, cur);
+  const r = computeSafe(state, today);
+  const bills = state.bills.filter((b) => !b.paid)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 3);
+  const saved = state.goals.reduce((a, g) => a + (g.savedMinor || 0), 0);
+  const savedTarget = state.goals.reduce((a, g) => a + (g.targetMinor || 0), 0);
+  const debt = debtSummary(state);
+  const name = (state.settings.name || "").trim();
+  const lines = [
+    `My PayClear budget${name ? ` (${name})` : ""} — ${today}`,
+    r.isNegative
+      ? `Safe to spend until payday: short by ${fmt(r.shortfallMinor)} (needs a look together)`
+      : `Safe to spend until payday: ${fmt(r.safeMinor)} (about ${fmt(r.perDayMinor)} a day, ${r.days} days)`,
+    `Next payday: ${state.account.nextPayday}`,
+    bills.length
+      ? `Coming bills: ${bills.map((b) => `${b.name} ${fmt(b.amountMinor)} on ${b.dueDate}`).join("; ")}`
+      : "Coming bills: none unpaid",
+    `Savings: ${fmt(saved)}${savedTarget ? ` of ${fmt(savedTarget)} target` : ""}`,
+    debt.totalMinor > 0
+      ? `Debt: ${fmt(debt.totalMinor)} left, minimums ${fmt(debt.minimumsMinor)} a month`
+      : "Debt: none",
+    "Shared from PayClear. Budget numbers only — no bank details.",
+  ];
+  return lines.join("\n");
+}
+
 ;
 /* ---------- storage: IndexedDB, data never leaves this device ----------
    Per-customer isolation: ?space=<id> gives that customer their own database
@@ -1922,9 +2109,9 @@ function persistDemoUsed() {
 }
 let personalSpaceId = null;
 try { personalSpaceId = sanitizeSpaceId(localStorage.getItem(`${KEY_PREFIX}personal-space-id`)); } catch { personalSpaceId = null; }
-function idb() {
+function idb(dbName = DB_NAME) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(dbName, 1);
     req.onupgradeneeded = () => req.result.createObjectStore("kv");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -1943,16 +2130,16 @@ async function storeGet(key) {
     return raw ? JSON.parse(raw) : undefined;
   }
 }
-async function storeSet(key, value) {
+async function storeSet(key, value, storage = STORAGE) {
   try {
-    const db = await idb();
+    const db = await idb(storage.dbName);
     await new Promise((resolve, reject) => {
       const req = db.transaction("kv", "readwrite").objectStore("kv").put(value, key);
       req.onsuccess = resolve;
       req.onerror = () => reject(req.error);
     });
   } catch {
-    localStorage.setItem(`${KEY_PREFIX}${key}`, JSON.stringify(value));
+    localStorage.setItem(`${storage.keyPrefix}${key}`, JSON.stringify(value));
   }
 }
 
@@ -1978,6 +2165,9 @@ let selectedCalendarDate = todayISO(); // view-only: selecting a day is free in 
 let historyMonth = "all";
 let expandedCategory = null;
 let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
+let pendingShare = null; // decoded #share= snapshot waiting for the recipient's choice
+let shareLinkValue = ""; // generated share link (view-only, free in demo)
+const IS_SHARED_SPACE = Boolean(SPACE_ID && SPACE_ID.startsWith("shared-"));
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -2148,7 +2338,7 @@ const GROUPS = {
       ["history", "History", "Search and fix any entry"],
       ["yearly", "Yearly review", "The year at a glance"],
       ["settings", "Appearance & settings", "Colour themes, dark mode and money settings"],
-      ["space", "Backup & your link", "Backups, your personal link and the demo"],
+      ["space", "Backup & your link", "Share access, backups and your personal link"],
       ["about", "About & help", "Privacy, installing and shortcuts"],
     ] },
 };
@@ -2169,7 +2359,7 @@ const VIEWS = {
   history: { tab: "more", sections: ["history-card"] },
   yearly: { tab: "more", sections: ["yearly-card"] },
   settings: { tab: "more", sections: ["appearance-card", "settings-card"] },
-  space: { tab: "more", sections: ["backup-card", "personal-card", "demo-card"] },
+  space: { tab: "more", sections: ["share-card", "backup-card", "personal-card", "demo-card"] },
   about: { tab: "more", sections: ["about-card"] },
 };
 const SECTION_VIEW = {
@@ -2179,7 +2369,7 @@ const SECTION_VIEW = {
   "pause-card": "pause", "setup-card": "setup", "insights-card": "setup",
   "history-card": "history", "yearly-card": "yearly", "appearance-card": "settings",
   "settings-card": "settings", "backup-card": "space", "personal-card": "space",
-  "demo-card": "space", "about-card": "about",
+  "demo-card": "space", "share-card": "space", "about-card": "about",
 };
 let currentView = "today";
 function pageLabel(view) {
@@ -3724,6 +3914,36 @@ function renderMore() {
         `${a.year} (income ${money(a.incomeMinor)}, saved ${money(a.savedMinor)})`).join(" · ")}</p>` : ""}
     ${foldClose()}
 
+
+    ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
+      <p class="muted">Give access to any person — partner, family or friend — without sharing bank details.
+      PayClear has no bank connection, so a share link only carries your budget numbers.</p>
+      <p class="hint"><strong>How it works:</strong> the link holds a snapshot of your budget today.
+      The other person opens it and can browse and analyse every page in their own separate space —
+      your numbers and theirs never mix. It is <strong>not live</strong>: when your budget changes,
+      send a fresh link. Anyone who has the link can view it, so only send it to someone you trust.</p>
+      <div class="stack">
+        <button type="button" class="btn btn-block" data-action="generate-share-link">Create my share link</button>
+        ${shareLinkValue ? `
+        <label class="field" for="share-link-input">Your share link</label>
+        <textarea id="share-link-input" rows="3" readonly>${esc(shareLinkValue)}</textarea>
+        ${shareLinkValue.length > SHARE_LINK_MAX
+          ? `<p class="hint"><strong>This link is very long (${shareLinkValue.length} characters)</strong> because your history is large.
+             Some messaging apps may cut it off. Safer: export a backup file below and send that file instead,
+             or share the short summary.</p>`
+          : `<p class="hint">Link length: ${shareLinkValue.length} characters. It contains your budget numbers
+             (no bank details, no passwords). Treat it like a key.</p>`}
+        <button type="button" class="btn btn-block" data-action="copy-link" data-id="share-link-input">Copy share link</button>
+        ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
+        ` : ""}
+        ${window.location.protocol === "file:" ? `<p class="hint">You are using the offline file copy. A share link only opens where the
+          PayClear page itself can be reached, so for someone else the backup file or the summary below works better.</p>` : ""}
+        <label class="field" for="share-summary-input">Short summary (for messaging apps)</label>
+        <textarea id="share-summary-input" rows="7" readonly>${esc(shareSummaryText(state))}</textarea>
+        <button type="button" class="btn btn-ghost btn-block" data-action="copy-link" data-id="share-summary-input">Copy summary</button>
+      </div>
+    ${foldClose()}
+
     ${foldOpen("backup-card", "Backup", "Export, import and downloads", true)}
       <p class="muted">Your data lives only on this device. A backup file keeps it safe if you change phones.
       ${state.settings.lastBackupAt ? `Last backup: ${new Date(state.settings.lastBackupAt).toLocaleDateString()}.` : "No backup yet."}</p>
@@ -3865,6 +4085,16 @@ function render() {
          <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">Start with my numbers</button>`;
   }
 
+  const shareBanner = $("#share-banner");
+  if (shareBanner) {
+    shareBanner.hidden = !IS_SHARED_SPACE;
+    if (IS_SHARED_SPACE) shareBanner.innerHTML =
+      `<span><strong>Shared budget.</strong> You are viewing a budget someone shared with you.
+       It lives in its own space on this device — your own numbers are separate and untouched.
+       Changes here stay on this device only; they do not go back to the sender.</span>
+       <a class="btn btn-small" style="text-decoration:none" href="${esc(window.location.href.split(/[?#]/)[0])}">Back to my PayClear</a>`;
+  }
+
   const lastBackup = state.settings.lastBackupAt ? new Date(state.settings.lastBackupAt).getTime() : 0;
   const backupDue = state.onboarded && !state.settings.demo && !backupDismissed &&
     ((state.transactions.length >= 3 && !lastBackup) || (lastBackup && Date.now() - lastBackup > 14 * 86400000));
@@ -3937,6 +4167,41 @@ document.addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(input.value); showToast("Link copied.", false); }
       catch { showToast("Link selected. Press copy to grab it.", false); }
     }
+  }
+  else if (action === "generate-share-link") {
+    // View-only: free in demo, nothing saved, demo counter untouched.
+    shareLinkValue = shareLink(window.location.href, state);
+    render();
+    showToast(shareLinkValue.length > SHARE_LINK_MAX
+      ? "Share link created, but it is very long — a backup file may work better."
+      : "Share link ready. Only send it to someone you trust.", false);
+  }
+  else if (action === "native-share") {
+    try {
+      await navigator.share({ title: "My PayClear budget", text: "Here is my PayClear budget snapshot. Budget numbers only — no bank details.", url: shareLinkValue });
+    } catch { /* user cancelled the share sheet */ }
+  }
+  else if (action === "share-view" && pendingShare) {
+    // Load the snapshot into its own isolated space; recipient data untouched.
+    const sharedId = `shared-${pendingShare.checksum}`;
+    await storeSet("state", pendingShare.state, storageNames(sharedId));
+    window.location.href = `${window.location.href.split(/[?#]/)[0]}?space=${sharedId}`;
+  }
+  else if (action === "share-copy-mine" && pendingShare) {
+    if (window.confirm("Copy this shared budget into your PayClear? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
+      const shared = pendingShare.state;
+      pendingShare = null;
+      clearShareHash();
+      closeSheet();
+      await mutate("Shared budget copied into your PayClear.", () => { state = shared; }, null, { free: true });
+      setView("today"); render();
+    }
+  }
+  else if (action === "share-dismiss") {
+    pendingShare = null;
+    clearShareHash();
+    closeSheet();
+    showToast("Shared budget dismissed. Your numbers are unchanged.", false);
   }
   else if (action === "open-spent") openSpent();
   else if (action === "open-income") openIncome();
@@ -4358,6 +4623,26 @@ setInterval(() => {
   });
 }, 60000);
 
+/* ---------- share access: receiving a snapshot link ---------- */
+function clearShareHash() {
+  try { history.replaceState(null, "", window.location.href.split("#")[0]); } catch { /* file copy */ }
+}
+function openShareSheet() {
+  if (!pendingShare) return;
+  const shared = pendingShare.state;
+  const who = (shared.settings.name || "").trim();
+  openSheet("Someone shared their PayClear budget with you", `
+    <p>${who ? `<strong>${esc(who)}</strong> shared` : "Someone shared"} a snapshot of their budget
+    ${pendingShare.sharedOn ? `from ${esc(pendingShare.sharedOn)}` : ""}. Budget numbers only — no bank details.</p>
+    <p class="muted">Viewing it opens it in a separate space on this device, so your own numbers stay
+    exactly as they are. It is a snapshot, not live: their later changes will not appear here.</p>
+    <div class="stack">
+      <button type="button" class="btn btn-block" data-action="share-view">View it (separate space)</button>
+      <button type="button" class="btn btn-soft btn-block" data-action="share-copy-mine">Copy into my PayClear</button>
+      <button type="button" class="btn btn-ghost btn-block" data-action="share-dismiss">Dismiss</button>
+    </div>`);
+}
+
 /* ---------- start ---------- */
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; render(); });
 
@@ -4387,8 +4672,20 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
   else if (["today", "plan", "goals", "more"].includes(params.get("tab"))) {
     setView(params.get("tab") === "today" ? "today" : `${params.get("tab")}-home`);
   }
+  const shareMatch = window.location.hash.match(/#share=([^&\s]+)/);
+  let shareError = null;
+  if (shareMatch) {
+    try { pendingShare = decodeShare(decodeURIComponent(shareMatch[1])); }
+    catch (err) { shareError = err; clearShareHash(); }
+  }
   render();
-  if (!state.onboarded) openOnboarding();
+  if (pendingShare) openShareSheet();
+  else if (shareError) {
+    openSheet("That share link could not be opened",
+      `<p>${esc(shareError.message)}</p>
+       <button type="button" class="btn btn-soft btn-block" data-action="close-sheet">Okay</button>`);
+  }
+  else if (!state.onboarded) openOnboarding();
   else if (params.get("action") === "spent") openSpent();
   else if (params.get("action") === "income") openIncome();
   if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
