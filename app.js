@@ -87,6 +87,7 @@ let lastSafeAnnounced = null;
 let viewMonth = todayISO().slice(0, 7);
 let viewYear = new Date().getFullYear();
 let calendarMonth = todayISO().slice(0, 7);
+let selectedCalendarDate = todayISO(); // view-only: selecting a day is free in demo
 let historyMonth = "all";
 let expandedCategory = null;
 let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
@@ -1080,7 +1081,10 @@ function renderCalendar() {
   const [year, monthIdx] = [Number(calendarMonth.slice(0,4)), Number(calendarMonth.slice(5,7)) - 1];
   const weeks = calendarGrid(year, monthIdx);
   const upcoming = upcomingCalendarItems(state, todayISO(), 30).slice(0, 8);
-  return `<section class="card" aria-label="Calendar">
+  const selectedItems = calendarItemsForDate(state, selectedCalendarDate);
+  const selectedLabel = new Date(`${selectedCalendarDate}T12:00:00`)
+    .toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return `<section class="card" id="calendar-card" aria-label="Calendar">
     <h2>Calendar</h2>
     <div class="month-nav">
       <button type="button" class="btn btn-small btn-ghost" data-action="cal-shift" data-value="-1" aria-label="Previous month">‹ Prev</button>
@@ -1092,9 +1096,10 @@ function renderCalendar() {
     <div class="cal-grid">
       ${weeks.flat().map((cell) => {
         const items = calendarItemsForDate(state, cell.date);
-        return `<div class="cal-cell ${cell.inMonth ? "" : "is-outside"} ${cell.date === todayISO() ? "is-today" : ""}">
-          <button type="button" class="cal-daynum" data-action="cal-add" data-value="${cell.date}"
-            aria-label="Add entry on ${cell.date}">${Number(cell.date.slice(8,10))}</button>
+        return `<div class="cal-cell ${cell.inMonth ? "" : "is-outside"} ${cell.date === todayISO() ? "is-today" : ""} ${cell.date === selectedCalendarDate ? "is-selected" : ""}">
+          <button type="button" class="cal-daynum" data-action="cal-select" data-value="${cell.date}"
+            aria-pressed="${cell.date === selectedCalendarDate}"
+            aria-label="Select ${cell.date}${items.length ? `, ${items.length} entr${items.length === 1 ? "y" : "ies"}` : ", nothing scheduled"}">${Number(cell.date.slice(8,10))}</button>
           <div class="cal-dots" aria-hidden="true">${[...new Set(items.map((i) => i.kind))]
             .map((k) => `<i class="dot-${k}"></i>`).join("")}</div>
           ${items.slice(0, 2).map((item) => item.source === "event"
@@ -1118,7 +1123,25 @@ function renderCalendar() {
       ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label}</li>`).join("")}
     </ul>
-    <p class="hint">Tap a day number to add an entry. Tap an entry to edit, mark done, or delete it.</p>
+    <p class="hint">Tap any date to select it and see that day below. Tap an entry to edit, mark done, or delete it.</p>
+    <div class="cal-selected-day" aria-live="polite">
+      <h3>${selectedLabel}${selectedCalendarDate === todayISO() ? " · today" : ""}</h3>
+      ${selectedItems.length ? selectedItems.map((item) => `
+        <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
+          <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
+          <span class="muted">${item.amountMinor ? money(item.amountMinor) : "No amount"}${item.done ? " · done" : ""}</span></span>
+          ${item.source === "event" ? `<button type="button" class="btn btn-small ${item.done ? "btn-soft" : ""}" data-action="toggle-event" data-id="${item.id}">${item.done ? "Undo done" : "Done"}</button>
+            <button type="button" class="btn btn-small btn-ghost" data-action="edit-event" data-id="${item.id}">Edit</button>`
+          : item.source === "bill" ? `${item.done ? "" : `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${item.id}">Paid</button>`}
+            <button type="button" class="btn btn-small btn-ghost" data-action="edit-bill" data-id="${item.id}">Edit</button>`
+          : item.source === "debt" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${item.id}">Pay minimum</button>` : ""}
+        </div>`).join("")
+      : `<p class="muted">Nothing scheduled on this day. A clear day is a good day.</p>`}
+      <div class="action-pair cal-add-pair">
+        <button type="button" class="btn btn-big" data-action="cal-add-date" data-value="${selectedCalendarDate}">+ Add on this date</button>
+        <button type="button" class="btn btn-big btn-soft" data-action="cal-add" data-value="${selectedCalendarDate}">Add calendar entry</button>
+      </div>
+    </div>
     <h3>Coming up</h3>
     ${upcoming.length ? upcoming.map((item) => `
       <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
@@ -1554,7 +1577,7 @@ function renderMore() {
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="history-card">
       <h2>History</h2>
       <form id="history-filter-form">
         <label class="field" for="history-query">Search history</label>
@@ -1589,7 +1612,7 @@ function renderMore() {
       : emptyState("Nothing matches. Try a different search, or clear the filters.")}
     </section>
 
-    <section class="card">
+    <section class="card" id="yearly-card">
       <h2>Yearly review</h2>
       <div class="month-nav">
         <button type="button" class="btn btn-small btn-ghost" data-action="year-shift" data-value="-1" aria-label="Previous year">‹ ${viewYear - 1}</button>
@@ -1942,7 +1965,17 @@ document.addEventListener("click", async (e) => {
   else if (action === "history-all") { historyMonth = "all"; render(); }
   else if (action === "year-shift") { viewYear += Number(value); render(); }
   else if (action === "cal-shift") { calendarMonth = shiftMonth(calendarMonth, Number(value)); render(); }
-  else if (action === "cal-today") { calendarMonth = todayISO().slice(0, 7); render(); }
+  else if (action === "cal-today") { calendarMonth = todayISO().slice(0, 7); selectedCalendarDate = todayISO(); render(); }
+  else if (action === "cal-select") {
+    // View-only selection: free in demo, no undo entry, nothing saved.
+    selectedCalendarDate = value;
+    calendarMonth = value.slice(0, 7);
+    render();
+    announce(`Selected ${value}.`);
+    document.querySelector(`[data-action="cal-select"][data-value="${value}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  else if (action === "cal-add-date") openTrack("spending", { date: value });
   else if (action === "cal-add") openCalendarAdd(value);
   else if (action === "edit-event") openEditEvent(id);
   else if (action === "toggle-event") {

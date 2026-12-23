@@ -13,27 +13,58 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-  <header class="app-header">
-    <div class="brand" aria-label="PayClear">
-      <span class="brand-mark" aria-hidden="true">✓</span>
-      <span>PayClear</span>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand" aria-label="PayClear">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span>PayClear</span>
+      </div>
+      <p class="tagline">See what is safe to spend today, without doing the maths.</p>
+      <button type="button" class="btn btn-block sidebar-add" data-action="open-track"
+        aria-label="Add an entry: spending, income, bill, savings, or debt payment">+ Add</button>
+      <nav class="sidebar-nav" aria-label="Main">
+        <button type="button" class="tab-btn side-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+        <button type="button" class="tab-btn side-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="calendar-card">Calendar</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="envelopes-card">Envelopes</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="bills-card">Bills</button>
+        <button type="button" class="tab-btn side-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="savings-card">Savings</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="debt-card">Debt</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="life-goals-card">Everyday goals</button>
+        <button type="button" class="tab-btn side-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="setup-card">Guided setup</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="history-card">History</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="yearly-card">Yearly review</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="settings-card">Settings</button>
+      </nav>
+      <p class="sidebar-note">No account. No bank link.<br>Your numbers stay on this device.</p>
+    </aside>
+
+    <div class="content">
+      <header class="app-header">
+        <div class="brand" aria-label="PayClear">
+          <span class="brand-mark" aria-hidden="true">✓</span>
+          <span>PayClear</span>
+        </div>
+        <p class="tagline">See what is safe to spend today, without doing the maths.</p>
+      </header>
+
+      <div id="demo-banner" class="demo-banner" hidden>
+        <span><strong>Demo</strong> · sample numbers, not yours.</span>
+      </div>
+      <div id="backup-banner" class="backup-banner" hidden></div>
+      <div id="catchup-banner" class="backup-banner" hidden></div>
+      <div id="net-banner" class="backup-banner" hidden></div>
+
+      <main id="main" class="main" tabindex="-1">
+        <section id="tab-today" class="tab-panel" aria-label="Today"></section>
+        <section id="tab-plan" class="tab-panel" aria-label="Plan" hidden></section>
+        <section id="tab-goals" class="tab-panel" aria-label="Goals" hidden></section>
+        <section id="tab-more" class="tab-panel" aria-label="More" hidden></section>
+      </main>
     </div>
-    <p class="tagline">See what is safe to spend today, without doing the maths.</p>
-  </header>
-
-  <div id="demo-banner" class="demo-banner" hidden>
-    <span><strong>Demo</strong> · sample numbers, not yours.</span>
   </div>
-  <div id="backup-banner" class="backup-banner" hidden></div>
-  <div id="catchup-banner" class="backup-banner" hidden></div>
-  <div id="net-banner" class="backup-banner" hidden></div>
-
-  <main id="main" class="main" tabindex="-1">
-    <section id="tab-today" class="tab-panel" aria-label="Today"></section>
-    <section id="tab-plan" class="tab-panel" aria-label="Plan" hidden></section>
-    <section id="tab-goals" class="tab-panel" aria-label="Goals" hidden></section>
-    <section id="tab-more" class="tab-panel" aria-label="More" hidden></section>
-  </main>
 
   <button type="button" class="fab" data-action="open-track" aria-label="Add an entry: spending, income, bill, savings, or debt payment">
     <span aria-hidden="true">+</span><span class="fab-label">Add</span>

@@ -450,31 +450,146 @@ input[type="color"] { min-height: 3.25rem; padding: 0.3rem; cursor: pointer; }
 .setup-steps li.is-done .setup-check { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 @media print { .fab { display: none !important; } .demo-banner { position: static; } }
 
+/* ---------- v6: clickable calendar dates, sidebar 20/80, zoom to fill ---------- */
+/* Whole date cell is the tap target: the day button stretches over the cell,
+   entry chips sit above it and stay clickable themselves. */
+.cal-cell { position: relative; cursor: pointer; }
+.cal-daynum {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  min-width: 0; min-height: 2.75rem; border-radius: 12px;
+  display: flex; align-items: flex-start; justify-content: flex-start;
+  padding: 0.35rem 0.5rem; text-align: left; z-index: 0;
+}
+.cal-daynum:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.cal-daynum:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.cal-cell.is-selected {
+  outline: 3px solid var(--accent); outline-offset: -3px;
+  background: var(--accent-soft);
+}
+.cal-cell.is-selected .cal-daynum { color: var(--ink); }
+.cal-dots { position: relative; z-index: 1; pointer-events: none; margin-top: 2.3rem; }
+.cal-item, .cal-more { position: relative; z-index: 1; }
+span.cal-item, .cal-more { pointer-events: none; }
+.cal-selected-day {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 16px;
+  padding: 1rem; margin-top: 1rem;
+}
+.cal-selected-day h3 { margin-top: 0; }
+.cal-add-pair { margin: 1rem 0 0; }
+
+/* Sidebar is desktop/tablet only; phones keep the bottom tab bar. */
+.sidebar { display: none; }
+.content { min-width: 0; }
+
+@media (min-width: 820px) {
+  /* 20% sidebar / 80% body, content fills its full width (zoom to fill). */
+  .app-shell {
+    display: grid; grid-template-columns: 20% 80%;
+    align-items: start; min-height: 100dvh;
+  }
+  .sidebar {
+    display: flex; flex-direction: column; gap: 0.75rem;
+    position: sticky; top: 0; height: 100dvh; overflow-y: auto;
+    padding: 1.5rem 1rem 1.25rem;
+    background: var(--surface); border-right: 1px solid var(--border);
+  }
+  .sidebar .tagline { margin: 0; }
+  .sidebar-add { min-height: 3.5rem; font-size: 1.1rem; margin-top: 0.5rem; }
+  .sidebar-nav { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.5rem; }
+  .side-btn {
+    display: flex; align-items: center; justify-content: flex-start; gap: 0.65rem;
+    width: 100%; min-height: 3.25rem; padding: 0.6rem 0.9rem; border-radius: 14px;
+    text-align: left; color: var(--ink);
+  }
+  .side-btn span { font-size: 1.2rem; line-height: 1; }
+  .side-btn:hover { background: var(--surface-2); }
+  .sidebar .side-btn.is-active {
+    background: var(--accent-soft); color: var(--ink);
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+  .side-sub {
+    display: block; width: 100%; min-height: 2.75rem; text-align: left;
+    padding: 0.45rem 0.9rem 0.45rem 2.75rem; border: none; border-radius: 12px;
+    background: none; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+  }
+  .side-sub:hover, .side-sub:focus-visible { background: var(--surface-2); color: var(--ink); }
+  .sidebar-note { margin-top: auto; color: var(--muted); font-size: 0.92rem; }
+
+  /* Content fills the 80%: no narrow centred column. */
+  .content .app-header { display: none; }
+  .content .main { max-width: none; margin: 0; padding: 1.25rem 1.5rem 3rem; width: 100%; }
+  .content .demo-banner, .content .backup-banner {
+    max-width: none; margin: 1rem 1.5rem 0; width: auto;
+  }
+  .content .demo-banner { top: 1rem; }
+  .tab-bar { display: none; }
+  .fab { display: none; }
+  .toast { bottom: 1.5rem; }
+
+  /* Grids stretch with the wider body instead of leaving empty space. */
+  .envelope-grid, .guide-grid { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+  .insight-grid { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+  .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+  .cal-cell { min-height: 6rem; }
+}
+@media print { .sidebar { display: none !important; } .app-shell { display: block; } }
+
 </style>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-  <header class="app-header">
-    <div class="brand" aria-label="PayClear">
-      <span class="brand-mark" aria-hidden="true">✓</span>
-      <span>PayClear</span>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand" aria-label="PayClear">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span>PayClear</span>
+      </div>
+      <p class="tagline">See what is safe to spend today, without doing the maths.</p>
+      <button type="button" class="btn btn-block sidebar-add" data-action="open-track"
+        aria-label="Add an entry: spending, income, bill, savings, or debt payment">+ Add</button>
+      <nav class="sidebar-nav" aria-label="Main">
+        <button type="button" class="tab-btn side-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+        <button type="button" class="tab-btn side-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="calendar-card">Calendar</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="envelopes-card">Envelopes</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="bills-card">Bills</button>
+        <button type="button" class="tab-btn side-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="savings-card">Savings</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="debt-card">Debt</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="life-goals-card">Everyday goals</button>
+        <button type="button" class="tab-btn side-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="setup-card">Guided setup</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="history-card">History</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="yearly-card">Yearly review</button>
+        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="settings-card">Settings</button>
+      </nav>
+      <p class="sidebar-note">No account. No bank link.<br>Your numbers stay on this device.</p>
+    </aside>
+
+    <div class="content">
+      <header class="app-header">
+        <div class="brand" aria-label="PayClear">
+          <span class="brand-mark" aria-hidden="true">✓</span>
+          <span>PayClear</span>
+        </div>
+        <p class="tagline">See what is safe to spend today, without doing the maths.</p>
+      </header>
+
+      <div id="demo-banner" class="demo-banner" hidden>
+        <span><strong>Demo</strong> · sample numbers, not yours.</span>
+      </div>
+      <div id="backup-banner" class="backup-banner" hidden></div>
+      <div id="catchup-banner" class="backup-banner" hidden></div>
+      <div id="net-banner" class="backup-banner" hidden></div>
+
+      <main id="main" class="main" tabindex="-1">
+        <section id="tab-today" class="tab-panel" aria-label="Today"></section>
+        <section id="tab-plan" class="tab-panel" aria-label="Plan" hidden></section>
+        <section id="tab-goals" class="tab-panel" aria-label="Goals" hidden></section>
+        <section id="tab-more" class="tab-panel" aria-label="More" hidden></section>
+      </main>
     </div>
-    <p class="tagline">See what is safe to spend today, without doing the maths.</p>
-  </header>
-
-  <div id="demo-banner" class="demo-banner" hidden>
-    <span><strong>Demo</strong> · sample numbers, not yours.</span>
   </div>
-  <div id="backup-banner" class="backup-banner" hidden></div>
-  <div id="catchup-banner" class="backup-banner" hidden></div>
-  <div id="net-banner" class="backup-banner" hidden></div>
-
-  <main id="main" class="main" tabindex="-1">
-    <section id="tab-today" class="tab-panel" aria-label="Today"></section>
-    <section id="tab-plan" class="tab-panel" aria-label="Plan" hidden></section>
-    <section id="tab-goals" class="tab-panel" aria-label="Goals" hidden></section>
-    <section id="tab-more" class="tab-panel" aria-label="More" hidden></section>
-  </main>
 
   <button type="button" class="fab" data-action="open-track" aria-label="Add an entry: spending, income, bill, savings, or debt payment">
     <span aria-hidden="true">+</span><span class="fab-label">Add</span>
@@ -1750,6 +1865,7 @@ let lastSafeAnnounced = null;
 let viewMonth = todayISO().slice(0, 7);
 let viewYear = new Date().getFullYear();
 let calendarMonth = todayISO().slice(0, 7);
+let selectedCalendarDate = todayISO(); // view-only: selecting a day is free in demo
 let historyMonth = "all";
 let expandedCategory = null;
 let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
@@ -2743,7 +2859,10 @@ function renderCalendar() {
   const [year, monthIdx] = [Number(calendarMonth.slice(0,4)), Number(calendarMonth.slice(5,7)) - 1];
   const weeks = calendarGrid(year, monthIdx);
   const upcoming = upcomingCalendarItems(state, todayISO(), 30).slice(0, 8);
-  return `<section class="card" aria-label="Calendar">
+  const selectedItems = calendarItemsForDate(state, selectedCalendarDate);
+  const selectedLabel = new Date(`${selectedCalendarDate}T12:00:00`)
+    .toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return `<section class="card" id="calendar-card" aria-label="Calendar">
     <h2>Calendar</h2>
     <div class="month-nav">
       <button type="button" class="btn btn-small btn-ghost" data-action="cal-shift" data-value="-1" aria-label="Previous month">‹ Prev</button>
@@ -2755,9 +2874,10 @@ function renderCalendar() {
     <div class="cal-grid">
       ${weeks.flat().map((cell) => {
         const items = calendarItemsForDate(state, cell.date);
-        return `<div class="cal-cell ${cell.inMonth ? "" : "is-outside"} ${cell.date === todayISO() ? "is-today" : ""}">
-          <button type="button" class="cal-daynum" data-action="cal-add" data-value="${cell.date}"
-            aria-label="Add entry on ${cell.date}">${Number(cell.date.slice(8,10))}</button>
+        return `<div class="cal-cell ${cell.inMonth ? "" : "is-outside"} ${cell.date === todayISO() ? "is-today" : ""} ${cell.date === selectedCalendarDate ? "is-selected" : ""}">
+          <button type="button" class="cal-daynum" data-action="cal-select" data-value="${cell.date}"
+            aria-pressed="${cell.date === selectedCalendarDate}"
+            aria-label="Select ${cell.date}${items.length ? `, ${items.length} entr${items.length === 1 ? "y" : "ies"}` : ", nothing scheduled"}">${Number(cell.date.slice(8,10))}</button>
           <div class="cal-dots" aria-hidden="true">${[...new Set(items.map((i) => i.kind))]
             .map((k) => `<i class="dot-${k}"></i>`).join("")}</div>
           ${items.slice(0, 2).map((item) => item.source === "event"
@@ -2781,7 +2901,25 @@ function renderCalendar() {
       ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label}</li>`).join("")}
     </ul>
-    <p class="hint">Tap a day number to add an entry. Tap an entry to edit, mark done, or delete it.</p>
+    <p class="hint">Tap any date to select it and see that day below. Tap an entry to edit, mark done, or delete it.</p>
+    <div class="cal-selected-day" aria-live="polite">
+      <h3>${selectedLabel}${selectedCalendarDate === todayISO() ? " · today" : ""}</h3>
+      ${selectedItems.length ? selectedItems.map((item) => `
+        <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
+          <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
+          <span class="muted">${item.amountMinor ? money(item.amountMinor) : "No amount"}${item.done ? " · done" : ""}</span></span>
+          ${item.source === "event" ? `<button type="button" class="btn btn-small ${item.done ? "btn-soft" : ""}" data-action="toggle-event" data-id="${item.id}">${item.done ? "Undo done" : "Done"}</button>
+            <button type="button" class="btn btn-small btn-ghost" data-action="edit-event" data-id="${item.id}">Edit</button>`
+          : item.source === "bill" ? `${item.done ? "" : `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${item.id}">Paid</button>`}
+            <button type="button" class="btn btn-small btn-ghost" data-action="edit-bill" data-id="${item.id}">Edit</button>`
+          : item.source === "debt" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${item.id}">Pay minimum</button>` : ""}
+        </div>`).join("")
+      : `<p class="muted">Nothing scheduled on this day. A clear day is a good day.</p>`}
+      <div class="action-pair cal-add-pair">
+        <button type="button" class="btn btn-big" data-action="cal-add-date" data-value="${selectedCalendarDate}">+ Add on this date</button>
+        <button type="button" class="btn btn-big btn-soft" data-action="cal-add" data-value="${selectedCalendarDate}">Add calendar entry</button>
+      </div>
+    </div>
     <h3>Coming up</h3>
     ${upcoming.length ? upcoming.map((item) => `
       <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
@@ -3217,7 +3355,7 @@ function renderMore() {
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="history-card">
       <h2>History</h2>
       <form id="history-filter-form">
         <label class="field" for="history-query">Search history</label>
@@ -3252,7 +3390,7 @@ function renderMore() {
       : emptyState("Nothing matches. Try a different search, or clear the filters.")}
     </section>
 
-    <section class="card">
+    <section class="card" id="yearly-card">
       <h2>Yearly review</h2>
       <div class="month-nav">
         <button type="button" class="btn btn-small btn-ghost" data-action="year-shift" data-value="-1" aria-label="Previous year">‹ ${viewYear - 1}</button>
@@ -3605,7 +3743,17 @@ document.addEventListener("click", async (e) => {
   else if (action === "history-all") { historyMonth = "all"; render(); }
   else if (action === "year-shift") { viewYear += Number(value); render(); }
   else if (action === "cal-shift") { calendarMonth = shiftMonth(calendarMonth, Number(value)); render(); }
-  else if (action === "cal-today") { calendarMonth = todayISO().slice(0, 7); render(); }
+  else if (action === "cal-today") { calendarMonth = todayISO().slice(0, 7); selectedCalendarDate = todayISO(); render(); }
+  else if (action === "cal-select") {
+    // View-only selection: free in demo, no undo entry, nothing saved.
+    selectedCalendarDate = value;
+    calendarMonth = value.slice(0, 7);
+    render();
+    announce(`Selected ${value}.`);
+    document.querySelector(`[data-action="cal-select"][data-value="${value}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  else if (action === "cal-add-date") openTrack("spending", { date: value });
   else if (action === "cal-add") openCalendarAdd(value);
   else if (action === "edit-event") openEditEvent(id);
   else if (action === "toggle-event") {
