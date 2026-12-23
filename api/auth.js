@@ -6,9 +6,16 @@
 // thing in KV is a short share-link snapshot a user creates on purpose,
 // in api/share.js, deleted after 30 days.)
 //
-// POST { action: "register", email, password, name? } -> { user } + cookie
+// POST { action: "register", email, password, name? } -> { user, recoveryCode } + cookie
 // POST { action: "login",    email, password }        -> { user } + cookie
 // POST { action: "logout" }                           -> { ok: true }
+// POST { action: "generate-recovery-code", password } -> { recoveryCode } (logged in)
+// POST { action: "reset-with-code", email, recoveryCode, newPassword }
+//      -> { user, recoveryCode } + cookie (old password/code/sessions die)
+//
+// Recovery code: shown once at register/reset/generate, only its salted
+// scrypt hash is stored. There is no reset email yet; lost password AND
+// lost recovery code means the account cannot be recovered.
 // GET  (session cookie)                               -> { user } or 401
 //
 // Storage: Vercel KV / Upstash Redis REST, same env vars as api/share.js.
@@ -27,6 +34,7 @@ const FAILED_WINDOW_SECONDS = 15 * 60;
 const USER_PREFIX = "payclear:user:";
 const SESSION_PREFIX = "payclear:session:";
 const FAIL_PREFIX = "payclear:loginfail:";
+const RESET_FAIL_PREFIX = "payclear:resetfail:";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function storageConfig(env = process.env) {
@@ -49,6 +57,18 @@ const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
 const userKey = (email) => USER_PREFIX + sha256(normalizeEmail(email));
 const sessionKey = (token) => SESSION_PREFIX + sha256(token);
 const failKey = (email) => FAIL_PREFIX + sha256(normalizeEmail(email));
+const resetFailKey = (email) => RESET_FAIL_PREFIX + sha256(normalizeEmail(email));
+
+// Unambiguous alphabet: no I, L, O, 0, 1 to misread when copying by hand.
+const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function generateRecoveryCode() {
+  const bytes = crypto.randomBytes(16);
+  const chars = [...bytes].map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]);
+  return [0, 4, 8, 12].map((i) => chars.slice(i, i + 4).join("")).join("-");
+}
+const normalizeRecoveryCode = (code) =>
+  typeof code === "string" ? code.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+const isValidRecoveryCode = (code) => /^[A-HJ-KM-NP-Z2-9]{16}$/.test(normalizeRecoveryCode(code));
 
 async function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
   const hash = (await scrypt(password, salt, 64)).toString("hex");
@@ -115,7 +135,8 @@ async function readJsonBody(req) {
 async function startSession(config, user) {
   const token = crypto.randomBytes(32).toString("base64url");
   await redis(config, ["SET", sessionKey(token),
-    JSON.stringify({ email: user.email, name: user.name || "", createdAt: new Date().toISOString() }),
+    JSON.stringify({ email: user.email, name: user.name || "",
+      sessionVersion: user.sessionVersion || 0, createdAt: new Date().toISOString() }),
     "EX", SESSION_SECONDS]);
   return token;
 }
@@ -132,7 +153,14 @@ async function handler(req, res) {
       const raw = await redis(config, ["GET", sessionKey(token)]);
       if (!raw) return send(res, 401, { error: "not_logged_in" }, clearedCookie());
       const session = JSON.parse(raw);
-      return send(res, 200, { user: publicUser(session) });
+      const userRaw = await redis(config, ["GET", userKey(session.email)]);
+      const user = userRaw ? JSON.parse(userRaw) : null;
+      // Password reset bumps sessionVersion, killing every older session.
+      if (!user || (session.sessionVersion || 0) !== (user.sessionVersion || 0)) {
+        await redis(config, ["DEL", sessionKey(token)]);
+        return send(res, 401, { error: "not_logged_in" }, clearedCookie());
+      }
+      return send(res, 200, { user: publicUser(user) });
     }
 
     if (req.method !== "POST") {
@@ -154,6 +182,64 @@ async function handler(req, res) {
       return send(res, 200, { ok: true }, clearedCookie());
     }
 
+    if (action === "generate-recovery-code") {
+      const token = readCookie(req, SESSION_COOKIE);
+      if (!token) return send(res, 401, { error: "not_logged_in" });
+      const sessionRaw = await redis(config, ["GET", sessionKey(token)]);
+      if (!sessionRaw) return send(res, 401, { error: "not_logged_in" }, clearedCookie());
+      const session = JSON.parse(sessionRaw);
+      const userRaw = await redis(config, ["GET", userKey(session.email)]);
+      const user = userRaw ? JSON.parse(userRaw) : null;
+      if (!user || (session.sessionVersion || 0) !== (user.sessionVersion || 0)) {
+        return send(res, 401, { error: "not_logged_in" }, clearedCookie());
+      }
+      if (!isValidPassword(body.password)) return send(res, 400, { error: "weak_password" });
+      const fails = Number(await redis(config, ["GET", failKey(user.email)])) || 0;
+      if (fails >= MAX_FAILED_LOGINS) return send(res, 429, { error: "too_many_attempts" });
+      if (!(await verifyPassword(body.password, user.salt, user.hash))) {
+        const count = await redis(config, ["INCR", failKey(user.email)]);
+        if (count === 1) await redis(config, ["EXPIRE", failKey(user.email), FAILED_WINDOW_SECONDS]);
+        return send(res, 401, { error: "invalid_credentials" });
+      }
+      const recoveryCode = generateRecoveryCode();
+      const rec = await hashPassword(normalizeRecoveryCode(recoveryCode));
+      user.recoverySalt = rec.salt; user.recoveryHash = rec.hash;
+      await redis(config, ["SET", userKey(user.email), JSON.stringify(user)]);
+      return send(res, 200, { recoveryCode });
+    }
+
+    if (action === "reset-with-code") {
+      const email = normalizeEmail(body.email);
+      if (!isValidEmail(email)) return send(res, 400, { error: "invalid_email" });
+      if (!isValidPassword(body.newPassword)) return send(res, 400, { error: "weak_password" });
+      if (!isValidRecoveryCode(body.recoveryCode)) return send(res, 400, { error: "invalid_recovery" });
+      const fails = Number(await redis(config, ["GET", resetFailKey(email)])) || 0;
+      if (fails >= MAX_FAILED_LOGINS) return send(res, 429, { error: "too_many_attempts" });
+      const raw = await redis(config, ["GET", userKey(email)]);
+      const user = raw ? JSON.parse(raw) : null;
+      const code = normalizeRecoveryCode(body.recoveryCode);
+      // Dummy hash for unknown/no-code accounts: same generic error, same timing.
+      const ok = user && user.recoveryHash
+        ? await verifyPassword(code, user.recoverySalt, user.recoveryHash)
+        : await verifyPassword(code, "0".repeat(32), "0".repeat(128)).then(() => false);
+      if (!ok) {
+        const count = await redis(config, ["INCR", resetFailKey(email)]);
+        if (count === 1) await redis(config, ["EXPIRE", resetFailKey(email), FAILED_WINDOW_SECONDS]);
+        return send(res, 401, { error: "invalid_recovery" });
+      }
+      const pw = await hashPassword(body.newPassword);
+      user.salt = pw.salt; user.hash = pw.hash;
+      const recoveryCode = generateRecoveryCode();
+      const rec = await hashPassword(normalizeRecoveryCode(recoveryCode));
+      user.recoverySalt = rec.salt; user.recoveryHash = rec.hash;
+      user.sessionVersion = (user.sessionVersion || 0) + 1; // kill all old sessions
+      await redis(config, ["SET", userKey(email), JSON.stringify(user)]);
+      await redis(config, ["DEL", resetFailKey(email)]);
+      await redis(config, ["DEL", failKey(email)]);
+      const token = await startSession(config, user);
+      return send(res, 200, { user: publicUser(user), recoveryCode }, sessionCookie(token));
+    }
+
     if (action !== "register" && action !== "login") {
       return send(res, 400, { error: "invalid_action" });
     }
@@ -165,12 +251,15 @@ async function handler(req, res) {
     if (action === "register") {
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
       const { salt, hash } = await hashPassword(password);
-      const user = { email, name, salt, hash, createdAt: new Date().toISOString() };
+      const recoveryCode = generateRecoveryCode();
+      const rec = await hashPassword(normalizeRecoveryCode(recoveryCode));
+      const user = { email, name, salt, hash, recoverySalt: rec.salt, recoveryHash: rec.hash,
+        sessionVersion: 0, createdAt: new Date().toISOString() };
       // NX: never overwrite an existing account.
       const result = await redis(config, ["SET", userKey(email), JSON.stringify(user), "NX"]);
       if (result !== "OK") return send(res, 409, { error: "account_exists" });
       const token = await startSession(config, user);
-      return send(res, 201, { user: publicUser(user) }, sessionCookie(token));
+      return send(res, 201, { user: publicUser(user), recoveryCode }, sessionCookie(token));
     }
 
     // login
@@ -200,4 +289,5 @@ module.exports._test = {
   storageConfig, normalizeEmail, isValidEmail, isValidPassword,
   hashPassword, verifyPassword, userKey, sessionKey, readCookie,
   SESSION_COOKIE, SESSION_SECONDS, MAX_FAILED_LOGINS,
+  generateRecoveryCode, normalizeRecoveryCode, isValidRecoveryCode,
 };

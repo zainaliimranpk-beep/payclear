@@ -1871,6 +1871,13 @@ function renderMore() {
         Your budget numbers live only in this browser, on this device, in your own account space —
         they are never uploaded. The one exception is a short share link you create yourself:
         that snapshot sits on the server for 30 days so the other person can open it.</p>
+        <p class="hint"><strong>Recovery code:</strong> if you forget your password, your
+        recovery code is how you get back in (there is no reset email yet). You were shown it
+        once when you created your account. Lost it, or never got one? Make a new one here —
+        the old code stops working.</p>
+        <label class="field" for="recovery-password">Your current password</label>
+        <input id="recovery-password" type="password" autocomplete="current-password" placeholder="Needed to make a new code">
+        <button type="button" class="btn btn-soft btn-block" data-action="generate-recovery-code">Generate new recovery code</button>
         <button type="button" class="btn btn-soft btn-block" data-action="logout">Log out</button>`
       : authFallback ? `
         <p class="muted">You continued without an account on this device because the login
@@ -1885,8 +1892,9 @@ function renderMore() {
         <p class="muted">You are not logged in. Reload the page to log in or create an account.
         Only your email and a scrambled (hashed) password would be stored on the server;
         your budget stays on this device.</p>`}
-      <p class="hint">Forgot your password? There is no password-reset email yet, so keep your
-      password somewhere safe. If you are stuck, contact the seller.</p>
+      <p class="hint">Forgot your password? Use your recovery code on the login screen to set
+      a new one. There is no reset email yet, so keep your recovery code somewhere safe —
+      lost password <em>and</em> lost code means the account cannot be recovered.</p>
     ${foldClose()}
 
     ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
@@ -2030,8 +2038,10 @@ function renderMore() {
       device, in a space tied to your account, so two accounts on one browser never mix.
       The one exception is a short share link you create yourself — that snapshot is stored on the
       server for 30 days so the other person can open it, then deleted.
-      The offline file copy has no login at all; it just opens. There is no password-reset email
-      yet, so keep your password somewhere safe; if you are stuck, contact the seller.</p>
+      The offline file copy has no login at all; it just opens. Forgot your password? Your
+      recovery code (shown once when you created your account, or made any time in
+      More &gt; Your account) lets you set a new one. There is no reset email yet, so keep
+      that code safe — lost password and lost code means the account cannot be recovered.</p>
       <p class="muted">PayClear is a planning tool, not financial or medical advice. For big money decisions, a qualified adviser can help.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
@@ -2146,6 +2156,39 @@ document.addEventListener("click", async (e) => {
   const { action, id, value } = el.dataset;
 
   if (action === "open-onboarding") openOnboarding();
+  else if (action === "generate-recovery-code") {
+    const pw = document.getElementById("recovery-password")?.value || "";
+    if (!isValidPassword(pw)) { showToast("Type your current password first, then tap again.", false); return; }
+    el.disabled = true;
+    try {
+      const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "generate-recovery-code", password: pw }) });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.recoveryCode) {
+        openSheet("Your new recovery code", `
+          <p>Write this down and keep it somewhere safe. It is shown <strong>once</strong> —
+          we only store a scrambled copy, so nobody can show it to you again.
+          Your old recovery code no longer works.</p>
+          <label class="field" for="new-recovery-code">Recovery code</label>
+          <input id="new-recovery-code" type="text" readonly value="${esc(body.recoveryCode)}">
+          <div class="stack">
+            <button type="button" class="btn btn-block" data-action="copy-link" data-id="new-recovery-code">Copy code</button>
+            <label class="check-row"><input type="checkbox" id="recovery-ack"> I have written my recovery code down somewhere safe.</label>
+            <button type="button" class="btn btn-soft btn-block" id="recovery-done" data-action="close-sheet" disabled>Done</button>
+          </div>`);
+        document.getElementById("recovery-ack")?.addEventListener("change", (ev) => {
+          document.getElementById("recovery-done").disabled = !ev.target.checked;
+        });
+        render();
+      } else {
+        showToast(AUTH_ERRORS[body.error] || "That did not work. Check your password and try again.", false);
+        el.disabled = false;
+      }
+    } catch {
+      showToast("The login service could not be reached just now.", false);
+      el.disabled = false;
+    }
+  }
   else if (action === "logout") {
     try { await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }) }); } catch { /* reload shows the gate anyway */ }
@@ -2712,6 +2755,7 @@ const AUTH_ERRORS = {
   weak_password: "Please choose a password of at least 8 characters.",
   account_exists: "An account with that email already exists. Try logging in instead.",
   invalid_credentials: "That email and password do not match an account. Check them and try again, or create an account below.",
+  invalid_recovery: "That email and recovery code do not match. Check them and try again — codes look like ABCD-EFGH-JKMN-PQRS.",
   too_many_attempts: "Too many tries just now. Wait a few minutes, then try again.",
   storage_not_configured: "Accounts are not set up on this site yet.",
   storage_unavailable: "The login service could not be reached just now.",
@@ -2727,40 +2771,82 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-labelledby", "auth-title");
     document.body.appendChild(overlay);
+    // Recovery code is shown ONCE. Require acknowledgement before entering.
+    const drawRecovery = (code, user) => {
+      overlay.innerHTML = `
+      <section class="card auth-card">
+        <div class="brand" aria-label="PayClear"><span class="brand-mark" aria-hidden="true">✓</span><span>PayClear</span></div>
+        <h1 id="auth-title">Your recovery code</h1>
+        <p class="muted">Write this down and keep it somewhere safe. It is shown
+        <strong>once</strong> — we only store a scrambled copy, so nobody can show it again.</p>
+        <p class="hint">If you forget your password, this code is how you get back in
+        (there is no reset email yet). Lost password <em>and</em> lost code means the
+        account cannot be recovered.</p>
+        <label class="field" for="auth-recovery-code">Recovery code</label>
+        <input id="auth-recovery-code" type="text" readonly value="${esc(code)}">
+        <div class="stack">
+          <button type="button" class="btn btn-block" id="auth-recovery-copy">Copy code</button>
+          <label class="check-row"><input type="checkbox" id="auth-recovery-ack"> I have written my recovery code down somewhere safe.</label>
+          <button type="button" class="btn btn-big" id="auth-recovery-done" disabled>Continue to PayClear</button>
+        </div>
+      </section>`;
+      overlay.querySelector("#auth-recovery-copy").addEventListener("click", async () => {
+        const input = overlay.querySelector("#auth-recovery-code");
+        input.select();
+        try { await navigator.clipboard.writeText(input.value); } catch { /* selected for manual copy */ }
+      });
+      overlay.querySelector("#auth-recovery-ack").addEventListener("change", (ev) => {
+        overlay.querySelector("#auth-recovery-done").disabled = !ev.target.checked;
+      });
+      overlay.querySelector("#auth-recovery-done").addEventListener("click", () => {
+        overlay.remove(); resolve(user);
+      });
+      overlay.querySelector("#auth-recovery-copy")?.focus();
+    };
     const draw = (error = "") => {
       overlay.innerHTML = `
       <section class="card auth-card">
         <div class="brand" aria-label="PayClear"><span class="brand-mark" aria-hidden="true">✓</span><span>PayClear</span></div>
-        <h1 id="auth-title">${mode === "login" ? "Welcome back" : "Create your account"}</h1>
+        <h1 id="auth-title">${mode === "login" ? "Welcome back" : mode === "forgot" ? "Forgot your password?" : "Create your account"}</h1>
         <p class="muted">See what is safe to spend today, without doing the maths.</p>
         <p class="hint">Only your email and a scrambled (hashed) password are stored online.
         Your budget numbers stay private on this device — they are never uploaded.</p>
         ${note ? `<p class="hint"><strong>${esc(note)}</strong></p>` : ""}
         ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
+        ${mode === "forgot" ? `<p class="hint">Type your email, the recovery code you were shown
+        when you created your account, and a new password. Your old password and old recovery
+        code will stop working, and you will get a fresh code.</p>` : ""}
         <form id="auth-form" novalidate>
           ${mode === "register" ? `<label class="field" for="auth-name">Your name (optional)</label>
           <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex" value="${esc(savedName)}">` : ""}
           <label class="field" for="auth-email">Email</label>
           <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(savedEmail)}">
-          <label class="field" for="auth-password">Password</label>
+          ${mode === "forgot" ? `<label class="field" for="auth-recovery">Recovery code</label>
+          <input id="auth-recovery" name="recoveryCode" type="text" autocomplete="off" required placeholder="ABCD-EFGH-JKMN-PQRS">` : ""}
+          <label class="field" for="auth-password">${mode === "forgot" ? "New password" : "Password"}</label>
           <input id="auth-password" name="password" type="password" required
-            autocomplete="${mode === "register" ? "new-password" : "current-password"}"
-            placeholder="${mode === "register" ? "At least 8 characters" : "Your password"}">
-          <p><button class="btn btn-big" type="submit">${mode === "login" ? "Log in" : "Create account"}</button></p>
+            autocomplete="${mode === "login" ? "current-password" : "new-password"}"
+            placeholder="${mode === "login" ? "Your password" : "At least 8 characters"}">
+          <p><button class="btn btn-big" type="submit">${mode === "login" ? "Log in" : mode === "forgot" ? "Set new password" : "Create account"}</button></p>
         </form>
+        ${mode === "login" ? `<button type="button" class="btn btn-ghost btn-block" id="auth-forgot">Forgot password?</button>` : ""}
         <button type="button" class="btn btn-ghost btn-block" id="auth-switch">
           ${mode === "login" ? "New here? Create an account" : "Already have an account? Log in"}</button>
         ${allowFallback ? `<button type="button" class="btn btn-soft btn-block" id="auth-fallback">
           Continue without account on this device</button>
           <p class="hint">Your numbers stay in this browser either way. You can log in later by reloading.</p>` : ""}
-        <p class="hint">Forgot your password? There is no password-reset email yet, so keep it
-        somewhere safe. If you are stuck, contact the seller.</p>
+        <p class="hint">There is no reset email yet. Your recovery code is how you get back in,
+        so keep it somewhere safe — lost password and lost code means the account cannot be recovered.</p>
         <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
       </section>`;
       overlay.querySelector("#auth-switch").addEventListener("click", () => {
         savedEmail = overlay.querySelector("#auth-email")?.value.trim() || savedEmail;
         savedName = overlay.querySelector("#auth-name")?.value.trim() || savedName;
         mode = mode === "login" ? "register" : "login"; draw();
+      });
+      overlay.querySelector("#auth-forgot")?.addEventListener("click", () => {
+        savedEmail = overlay.querySelector("#auth-email")?.value.trim() || savedEmail;
+        mode = "forgot"; draw();
       });
       const fb = overlay.querySelector("#auth-fallback");
       if (fb) fb.addEventListener("click", () => { overlay.remove(); resolve(null); });
@@ -2774,14 +2860,18 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         if (!isValidEmail(email)) return draw(AUTH_ERRORS.invalid_email);
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
         const btn = e.target.querySelector("button[type=submit]");
-        btn.disabled = true; btn.textContent = mode === "login" ? "Logging in…" : "Creating account…";
+        btn.disabled = true;
+        btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Creating account…";
         try {
           const res = await fetch("/api/auth", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: mode, email, password,
-              name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
+            body: JSON.stringify(mode === "forgot"
+              ? { action: "reset-with-code", email, recoveryCode: String(f.get("recoveryCode") || "").trim(), newPassword: password }
+              : { action: mode, email, password,
+                  name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
           });
           const body = await res.json().catch(() => ({}));
+          if (res.ok && body.user && body.recoveryCode) { drawRecovery(body.recoveryCode, body.user); return; }
           if (res.ok && body.user) { overlay.remove(); resolve(body.user); return; }
           if (res.status === 501 || res.status === 502) {
             note = "The login service could not be reached just now, so you can continue without an account on this device.";

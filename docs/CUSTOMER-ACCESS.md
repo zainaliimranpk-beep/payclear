@@ -24,10 +24,16 @@ are stored as people register; login only works for a stored account.
 - If the login service is down/not set up, the screen offers
   **"Continue without account on this device"** so a buyer is never
   locked out of their own numbers.
-- **No password-reset email yet** (no mail service). The app says so
-  plainly; tell buyers to keep their password safe. A forgotten
-  password cannot be recovered by you either — the budget itself is
-  still on their device and the offline copy/backup still work.
+- **Forgotten password = recovery code.** At sign-up the buyer is shown
+  a recovery code once (only its hash is stored) and must acknowledge
+  writing it down. "Forgot password?" takes email + code + new
+  password, issues a fresh code, and signs out other sessions.
+  Logged-in buyers can generate a new code in More > Your account
+  (current password required); accounts made before this feature get
+  their first code that way. Still **no reset email** (no mail
+  service): lost password *and* lost code cannot be recovered by you
+  either — the budget itself is still on their device and the offline
+  copy/backup still work.
 - Logging in on a new device does **not** bring the budget with it
   (it was never uploaded): move devices with Export/Import backup.
 
@@ -167,6 +173,6 @@ the first customer's browser.
 2. Also send the offline zip (`payclear-offline.zip`) as the digital
    download, for anyone who prefers no internet at all — it has no
    login and just opens.
-3. Remind them once: keep the password safe (no reset email yet), and
+3. Remind them once: write the recovery code down (no reset email yet), and
    export a backup now and then (More > Backup).
 4. Never send the demo link as the paid product.

@@ -133,9 +133,15 @@ Exceptions, plainly: the **demo** (`?demo=1`) is never gated; a
 **offline file copy has no login at all** — it just opens. If the login
 service is unreachable or not set up (`501 storage_not_configured`),
 the gate offers **"Continue without account on this device"** so nobody
-is locked out of their own numbers. There is **no password-reset
-email** yet (no mail service) — the app says so and tells users to
-keep their password safe / contact the seller. Setup is the same KV
+is locked out of their own numbers. Forgotten password: every account gets
+a **recovery code** (shown once at sign-up, only its hash stored);
+"Forgot password?" on the login screen takes email + code + new
+password, rotates the code, and kills old sessions. Logged-in users can
+generate a new code in **More > Your account** (current password
+required) — older accounts without a code get one that way. There is
+still **no reset email** (no mail service): lost password *and* lost
+code means the account cannot be recovered, and the app says so.
+Setup is the same KV
 store as short links below; no extra step once that is connected.
 
 ## Personal links (per-customer isolation)

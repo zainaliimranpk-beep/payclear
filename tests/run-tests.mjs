@@ -863,6 +863,90 @@ await asyncCheck("api/auth: register, duplicate, login, me, logout, hash not pla
   }
 });
 
+await asyncCheck("api/auth: recovery code register, reset, rotation, rate limit", async () => {
+  process.env.KV_REST_API_URL = "https://kv.example";
+  process.env.KV_REST_API_TOKEN = "test-token";
+  const store = new Map();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const cmd = JSON.parse(opts.body);
+    let result = null;
+    if (cmd[0] === "SET") {
+      if (!(cmd.includes("NX") && store.has(cmd[1]))) { store.set(cmd[1], cmd[2]); result = "OK"; }
+    } else if (cmd[0] === "GET") result = store.get(cmd[1]) ?? null;
+    else if (cmd[0] === "DEL") { result = store.delete(cmd[1]) ? 1 : 0; }
+    else if (cmd[0] === "INCR") { result = (Number(store.get(cmd[1])) || 0) + 1; store.set(cmd[1], String(result)); }
+    else if (cmd[0] === "EXPIRE") result = 1;
+    return { ok: true, status: 200, json: async () => ({ result }) };
+  };
+  const call = async (req) => { const res = fakeRes(); await authHandler(req, res); return res; };
+  const post = (body, cookie) => call({ method: "POST", headers: cookie ? { cookie } : {}, body });
+  try {
+    // code format helpers
+    const { generateRecoveryCode, normalizeRecoveryCode, isValidRecoveryCode } = authHandler._test;
+    assert.match(generateRecoveryCode(), /^[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}$/);
+    assert.equal(normalizeRecoveryCode("abcd-efgh"), "ABCDEFGH");
+    assert.equal(isValidRecoveryCode("ABCD-EFGH-JKMN-PQRS"), true);
+    assert.equal(isValidRecoveryCode("ABCD-EFGH"), false);
+    assert.equal(isValidRecoveryCode("ABCO-EFGH-JKMN-PQRS"), false); // O not in alphabet
+
+    // register returns code once; only its hash is stored
+    let res = await post({ action: "register", email: "sam@example.com", password: "first password", name: "Sam" });
+    assert.equal(res.statusCode, 201);
+    const code1 = res.body.recoveryCode;
+    assert.ok(isValidRecoveryCode(code1));
+    const cookie1 = res.headers["Set-Cookie"].split(";")[0];
+    const record = () => JSON.parse(store.get([...store.keys()].find((k) => k.startsWith("payclear:user:"))));
+    assert.ok(record().recoveryHash && record().recoverySalt);
+    assert.ok(!JSON.stringify(record()).includes(code1.replace(/-/g, "")), "code never stored plain");
+    assert.ok(!JSON.stringify(record()).includes(code1), "code never stored plain (grouped)");
+
+    // generate-new requires login + current password; old code dies
+    res = await post({ action: "generate-recovery-code", password: "first password" });
+    assert.equal(res.statusCode, 401);
+    res = await post({ action: "generate-recovery-code", password: "wrong password" }, cookie1);
+    assert.equal(res.statusCode, 401);
+    res = await post({ action: "generate-recovery-code", password: "first password" }, cookie1);
+    assert.equal(res.statusCode, 200);
+    const code2 = res.body.recoveryCode;
+    assert.ok(isValidRecoveryCode(code2) && code2 !== code1);
+    res = await post({ action: "reset-with-code", email: "sam@example.com", recoveryCode: code1, newPassword: "second password" });
+    assert.equal(res.statusCode, 401); assert.equal(res.body.error, "invalid_recovery");
+
+    // unknown email: same generic error
+    res = await post({ action: "reset-with-code", email: "ghost@example.com", recoveryCode: code2, newPassword: "second password" });
+    assert.equal(res.statusCode, 401); assert.equal(res.body.error, "invalid_recovery");
+
+    // reset works (lowercase, no dashes accepted), rotates code, kills old session+password
+    res = await post({ action: "reset-with-code", email: "sam@example.com",
+      recoveryCode: code2.replace(/-/g, "").toLowerCase(), newPassword: "second password" });
+    assert.equal(res.statusCode, 200);
+    const code3 = res.body.recoveryCode;
+    assert.ok(isValidRecoveryCode(code3) && code3 !== code2);
+    const cookie3 = res.headers["Set-Cookie"].split(";")[0];
+    res = await call({ method: "GET", headers: { cookie: cookie1 } });
+    assert.equal(res.statusCode, 401, "old session invalidated by reset");
+    res = await call({ method: "GET", headers: { cookie: cookie3 } });
+    assert.equal(res.statusCode, 200);
+    res = await post({ action: "login", email: "sam@example.com", password: "first password" });
+    assert.equal(res.statusCode, 401, "old password dead");
+    res = await post({ action: "login", email: "sam@example.com", password: "second password" });
+    assert.equal(res.statusCode, 200, "new password works");
+    res = await post({ action: "reset-with-code", email: "sam@example.com", recoveryCode: code2, newPassword: "third password" });
+    assert.equal(res.statusCode, 401, "used code dead after rotation");
+
+    // wrong-code rate limit: 10 failures then 429 even with the right code
+    for (let i = 0; i < 9; i++) {
+      await post({ action: "reset-with-code", email: "sam@example.com", recoveryCode: "AAAA-AAAA-AAAA-AAAA", newPassword: "third password" });
+    }
+    res = await post({ action: "reset-with-code", email: "sam@example.com", recoveryCode: code3, newPassword: "third password" });
+    assert.equal(res.statusCode, 429);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  }
+});
+
 check("fresh unset-up state is detected (no shortfall alarm)", () => {
   const s = defaultState();
   assert.equal(isFreshState(s), true);
