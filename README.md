@@ -2,35 +2,141 @@
 
 **See what is safe to spend today, without doing the maths.**
 
-PayClear is an original, mobile-first budgeting web app for adults who find
+PayClear is an original, mobile-first budgeting planner for adults who find
 budgeting overwhelming, including people with ADHD. One calm number, plain
-words, no guilt.
+words, no guilt, no streaks. It is a proper deployable static web app: no
+build step, no server, no account.
 
 ## What it does
 
-- One large **safe-to-spend** number until payday, with a per-day amount and a
-  "How was this calculated?" breakdown.
+### Today
+- One large **safe-to-spend** number until payday, with an animated ring
+  showing what share of your balance is safe, a payday countdown with
+  progress bar, and "today's gentle guide" per-day amount.
 - Safe = balance − unpaid bills due before payday (overdue included) −
   planned savings not yet moved − minimum debt payments due − buffer.
-- Four tabs only: **Today, Plan, Goals, More**.
-- Big **+ Spent** button, next 3 bills with a **Paid** button, and **Undo**
+- **What-if simulator**: slide a pretend spend and see the new safe number
+  and per-day amount before you commit. Nothing is saved.
+- Big **+ Spent** sheet with quick-amount keys, recent categories first, and
+  friendly validation; **+ Income** for money actually received, with
+  optional payday advance.
+- Next 3 bills with a **Paid** button, an upcoming timeline (bills, debt
+  minimums, payday, pause decisions), and **Undo** with a countdown toast
   after every action.
-- **Pause list**: park a non-essential purchase for 24 hours, then get asked
-  "Still want it?"
-- **Catch Me Up**: enter today's real balance; the difference is labelled
-  "untracked". No guilt, no streaks.
-- Categories with limits, budget vs actual, a simple spending chart, monthly
-  rollover, savings funds, debt payoff (highest interest or smallest balance
-  first), history, and a yearly view.
-- Bill reminders as a calendar file (`.ics`).
-- Irregular income mode: plan only with money already received.
-- Demo mode with clearly labelled sample data and a reset button.
+
+### Plan
+- **Month at a glance**: month pills with a year stepper, KPI cards (income,
+  spent, saved, debt paid, left to spend, current balance), planned-vs-actual
+  paired bars with over/under labels, an allocation donut, and a notes box
+  saved per month.
+- **Envelopes**: Actual/Budgeted toggle that persists across months, income
+  sources with expected vs received, category envelope cards (spent vs
+  budget, remaining or over-by, near/over warnings, quick add-spend,
+  expandable entries with edit/delete, inline budget editing), and new
+  envelopes with icon and colour. Demo data seeds 19 categories.
+- **Calendar**: full Monday-first month grid with prev/next/today, coloured
+  dots for bills/income/savings/debt, an upcoming list, tap a day to add an
+  entry, tap an entry to edit/delete, repeat options, and paid/done toggles
+  that apply the money once.
+- Pay frequency (weekly / every 2 weeks / monthly / irregular), buffer
+  presets, balance and payday editing.
+- Bills with weekly, biweekly, monthly, or yearly recurrence — paying one
+  auto-creates the next occurrence. Edit or delete any bill.
+- Category donut chart, budget vs actual with icons and colours, a 7-day
+  spending chart, and a 14-day bill calendar strip.
+- **Budget templates** (Gentle starter, Balanced, Focused saving) set
+  category limits from monthly income in one tap.
+- Monthly rollover and month snapshots. Bill reminders as `.ics`.
+
+### Goals
+- **Everyday goals** (not about money): title, optional target date, note,
+  and a status pill cycling Not started → In progress → Done, with counts
+  and confirmed delete.
+- Savings funds with progress rings, icon/colour pickers, a contribution
+  planner ("about N pay periods to go"), "needed per month" to hit a target
+  date, planned moves, free-form transfers, and per-fund contribution
+  history with delete. Header totals across all funds.
+- Debt payoff in highest-interest or smallest-balance order with a
+  **Focus first** marker, icon/colour pickers, payment history with delete,
+  header totals, and a **projection simulator**: months to clear and interest saved as you slide
+  an extra monthly amount.
+- **Pause list**: park a non-essential purchase for 24 hours with a live
+  countdown, then answer "Still want it?" — buy, wait another day, or let
+  it go with a kind message.
+
+### More
+- **Setup**: currency picker (36 currencies with symbols), starting balance,
+  envelope rollover toggle with a plain explanation, and an illustrated
+  **How PayClear works** guide (also linked from onboarding).
+- **Track anything in one dialog**: Spending, Debt payment, Savings, or
+  Income, with the category list adapting to the type and remaining/target
+  context shown inline, plus note, date, and a monthly-repeat flag.
+- **Insights**: biggest category, average per day, bills covered, saved
+  total, income this month.
+- Searchable, filterable history with month pills, entry/total/average
+  stats, and edit/delete on every entry (balance adjusts automatically).
+- **Yearly review** with a year stepper, KPI cards, 12-month
+  income-vs-spending bars, a month-by-month table with net, and top
+  categories ranked with bars.
+- JSON backup export/import with gentle reminders, **CSV history export**,
+  a print-friendly summary, erase-everything with confirmation, and
+  **yearly archive** (snapshot the year, reset monthly figures, keep
+  savings/debt/goals).
+- Settings: currency, five preset colour themes plus a custom accent and a
+  night-mode toggle (all apply instantly), light/dark/system, pay
+  frequency, irregular income mode, celebrations, rollover, Etsy link.
+- Install help, offline indicator, update-available notice, and desktop
+  keyboard shortcuts (`N` spend, `I` income, `1`–`4` tabs, `?` help).
+
+### Calm by design
+Soothing cozy theme, one main action per screen, four tabs only
+(**Today, Plan, Goals, More**), 16px+ body text, large tap targets, good
+contrast, meaning never by colour alone, screen-reader labels and live
+announcements, reduced-motion support, and a clean 360px layout.
+**Catch Me Up** lets you enter today's real balance after missed days; the
+difference is labelled "untracked". No guilt.
+
+## Demo link (15 free changes)
+
+Add `?demo=1` to the site address — for example
+`https://YOUR-SITE/?demo=1` — to open the demo: sample numbers in their own
+separate space, clearly labelled, with **15 free changes**. Every edit
+counts (entries, bills, goals, categories, theme changes…); the banner
+shows how many are left, and at zero editing pauses with a kind message
+and the Etsy link if one is set, while looking around stays free.
+Resetting the sample numbers does not refill the changes; the seller can
+refill for testing with `?demo=1&reset=1`. The full version is unlimited.
+More > Demo shows a copyable demo link.
+
+## Personal links (per-customer isolation)
+
+Each customer can have their own link: `https://YOUR-SITE/?space=pc-…`.
+**More > Your personal link** generates one with a copy button. Every space
+uses its own database and storage keys in that browser, so one customer's
+entries can never appear in another customer's space — and since there is
+no server or shared database at all, entries never leave the customer's
+device. Data is per browser/device (the link separates spaces, it does not
+sync them), so backups are how customers move devices. Seller guidance,
+including honest limits, is in [docs/CUSTOMER-ACCESS.md](docs/CUSTOMER-ACCESS.md).
+
+## Offline copy (zip)
+
+```bash
+node tools/build-offline.mjs
+```
+
+produces `dist-offline/PayClear.html` (the whole app in one file —
+double-click to open, no server, no install), `dist-offline/payclear-offline.zip`
+(that file plus `START-HERE.txt` setup instructions), and refreshes
+`offline/PayClear.html` in the repo for direct download. Rebuild after any
+app change so the offline copy stays current.
 
 ## Privacy
 
-No account, no bank connection, no analytics. Data is stored on the device in
-IndexedDB. Export and import a JSON backup from the **More** tab; PayClear
-reminds you gently when a backup is due.
+No account, no bank connection, no analytics. Data is stored on the device
+in IndexedDB (integer minor units, so no rounding drift), namespaced per
+personal space. Export a JSON backup from **More**; PayClear reminds you
+gently when one is due.
 
 ## Run locally
 
@@ -42,27 +148,37 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-A server (or HTTPS) is needed for the service worker and install prompt;
-opening `index.html` as a file still shows the app but offline install needs
-http(s).
+A server (or HTTPS) is needed for the service worker and install prompt.
+For a no-server copy, use the single-file offline build above instead of
+opening `index.html` as a file. After the first load the app works fully offline and can be
+installed as a PWA (home-screen shortcuts for Spent, Income, and Plan are
+included in the manifest).
 
 ## Tests
 
 ```bash
-node tests/run-tests.mjs
+TZ=Asia/Karachi node tests/run-tests.mjs
 ```
 
-Covers the acceptance maths (1000 balance, 400 bills, 100 savings, 50 debt
-minimum, 50 buffer, 10 days → safe 400, 40/day; expense 25 → 375, 37.50/day;
-paying the 400 bill → balance 575, safe stays 375), overdue bills, negative
-results, Catch Me Up, backup restore, debt order, and `.ics` export.
+41 checks: the acceptance maths (1000 balance, 400 bills, 100 savings, 50
+debt minimum, 50 buffer, 10 days → safe 400, 40/day; expense 25 → 375,
+37.50/day; paying the 400 bill → balance 575, safe stays 375), overdue
+bills, negative results, Catch Me Up, backup restore, debt order, `.ics`
+export, plus v2 logic: what-if, income/payday advance, savings transfers,
+edit/delete transactions, recurring bills, debt projection, goal planner,
+timeline/weekly/insights, history filter and CSV, budget templates,
+validation, pause countdown, the demo safe number, v3 month/envelope/
+calendar/yearly/archive logic, and v4 demo-change counter, space-id
+sanitization, per-space storage isolation, and personal/demo links.
 
-## Deploy (when approved)
+## Deploy
 
 Static site, no build command, output directory = this folder.
 
 - **Vercel**: import the GitHub repo, framework preset "Other", no build
-  command, output directory `.` (or the repo root if this folder is the root).
+  command, output directory `.` (or the repo root if this folder is the
+  root). `vercel.json` is included. Every push to the production branch
+  redeploys automatically once the project is linked.
 - **GitHub Pages / Netlify**: publish this folder as-is.
 
 Nothing is published until the owner approves.
@@ -75,7 +191,5 @@ No placeholder URL is invented.
 
 ## Notes
 
-PayClear is a planning tool, not financial or medical advice. All money is
-stored as integer minor units to avoid rounding errors. Currency is
-selectable in Settings. Light and dark themes, 16px+ body text, large tap
-targets, screen-reader labels, and reduced-motion support are built in.
+PayClear is a planning tool, not financial or medical advice. Demo mode is
+clearly labelled sample data with a reset button.

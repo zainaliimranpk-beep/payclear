@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import {
-  addDaysISO, applyExpense, billsToICS, catchMeUp, computeSafe, debtOrder,
-  defaultState, parseBackup, payBill, serializeBackup, todayISO, toMinor,
+  COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT,
+  addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
+  calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtOrder, debtProjection,
+  defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
+  filterTransactions, goalPlanner, incomeReceivedForSource, insights, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed,
+  nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
+  requiredPerPeriod, safeSharePercent, sanitizeSpaceId, serializeBackup, setCalendarEventDone, storageNames, shiftMonth, todayISO,
+  toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
+  upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyReview,
 } from "../calc.js";
 
 let passed = 0;
@@ -123,6 +130,343 @@ check("integer minor units avoid float drift", () => {
   const s = acceptanceState();
   for (let i = 0; i < 10; i++) applyExpense(s, { amountMinor: toMinor(0.1) });
   assert.equal(s.account.balanceMinor, toMinor(999));
+});
+
+
+/* ---------- v2 planner tests ---------- */
+
+check("v2: what-if simulator maths", () => {
+  const w = whatIf(acceptanceState(), toMinor(100));
+  assert.equal(w.safeAfterMinor, toMinor(300));
+  assert.equal(w.perDayAfterMinor, toMinor(30));
+  assert.equal(w.staysPositive, true);
+  assert.equal(whatIf(acceptanceState(), toMinor(500)).staysPositive, false);
+});
+
+check("v2: income adds balance and advances payday", () => {
+  const s = acceptanceState();
+  const before = s.account.nextPayday;
+  applyIncome(s, { amountMinor: toMinor(1800), advancePayday: true });
+  assert.equal(s.account.balanceMinor, toMinor(2800));
+  assert.equal(s.account.nextPayday, addDaysISO(before, 14)); // biweekly default
+  assert.equal(s.transactions[0].type, "income");
+  assert.equal(nextPaydayAfter("2026-12-23", "weekly"), "2026-12-30");
+  assert.equal(nextPaydayAfter("2026-12-23", "monthly"), "2027-01-23");
+  assert.equal(nextPaydayAfter("2026-12-23", "irregular"), "2026-12-23");
+});
+
+check("v2: transfer to savings moves balance and planned", () => {
+  const s = acceptanceState();
+  transferToSavings(s, "g1", toMinor(60));
+  assert.equal(s.account.balanceMinor, toMinor(940));
+  assert.equal(s.goals[0].savedMinor, toMinor(60));
+  // Planned left is 40, so safe = 940 - 400 - 40 - 50 - 50 = 400 (unchanged).
+  assert.equal(computeSafe(s).safeMinor, toMinor(400));
+});
+
+check("v2: edit and delete transaction adjust balance", () => {
+  const s = acceptanceState();
+  const tx = applyExpense(s, { amountMinor: toMinor(25), categoryId: "food" });
+  editTransaction(s, tx.id, { amountMinor: toMinor(40), categoryId: "fun", date: todayISO(), note: "Edited" });
+  assert.equal(s.account.balanceMinor, toMinor(960));
+  assert.equal(s.transactions[0].note, "Edited");
+  deleteTransaction(s, tx.id);
+  assert.equal(s.account.balanceMinor, toMinor(1000));
+  assert.equal(s.transactions.length, 0);
+});
+
+check("v2: recurring bills roll weekly and yearly", () => {
+  assert.equal(nextOccurrence("2026-12-23", "weekly"), "2026-12-30");
+  assert.equal(nextOccurrence("2026-12-23", "yearly"), "2027-12-23");
+  assert.equal(nextOccurrence("2026-12-23", "none"), null);
+  const s = acceptanceState();
+  s.bills[0].repeat = "weekly";
+  payBill(s, "b1");
+  const next = s.bills.find((b) => !b.paid);
+  assert.equal(next.dueDate, addDaysISO(todayISO(), 10));
+});
+
+check("v2: debt projection clears and extra helps", () => {
+  const debts = [
+    { id: "a", name: "Card", balanceMinor: toMinor(600), minimumMinor: toMinor(50), apr: 19.9 },
+    { id: "b", name: "Store", balanceMinor: toMinor(180), minimumMinor: toMinor(25), apr: 9.5 },
+  ];
+  const base = debtProjection(debts, "interest", 0);
+  const boosted = debtProjection(debts, "interest", toMinor(50));
+  assert.equal(base.clears, true);
+  assert.ok(base.months > 0 && base.months < 36);
+  assert.ok(boosted.months < base.months);
+  assert.ok(boosted.totalInterestMinor < base.totalInterestMinor);
+  assert.equal(debtProjection([], "interest", 0).months, 0);
+});
+
+check("v2: goal planner periods and required amount", () => {
+  const goal = { targetMinor: toMinor(500), savedMinor: toMinor(120), plannedMinor: toMinor(100) };
+  assert.equal(goalPlanner(goal, toMinor(100)).periods, 4);
+  assert.equal(requiredPerPeriod(goal, 4), toMinor(95));
+  assert.equal(goalPlanner({ targetMinor: 100, savedMinor: 100 }, 0).periods, 0);
+});
+
+check("v2: timeline, weekly spending, insights", () => {
+  const s = demoState();
+  const items = upcomingTimeline(s, todayISO(), 30);
+  assert.ok(items.some((i) => i.kind === "payday"));
+  assert.ok(items.some((i) => i.kind === "bill"));
+  assert.deepEqual([...items].sort((a, b) => a.date.localeCompare(b.date)).map((i) => i.date),
+    items.map((i) => i.date));
+  const week = weeklySpending(s);
+  assert.equal(week.length, 7);
+  assert.ok(week.reduce((a, d) => a + d.spentMinor, 0) > 0);
+  const ins = insights(s);
+  assert.equal(ins.billsCovered, true);
+  assert.ok(ins.biggestCategory);
+  assert.ok(ins.savedTotalMinor > 0);
+});
+
+check("v2: history filter, recent categories, CSV export", () => {
+  const s = demoState();
+  assert.ok(filterTransactions(s, { query: "groceries" }).length >= 1);
+  assert.ok(filterTransactions(s, { type: "income" }).every((t) => t.type === "income"));
+  assert.equal(recentCategoryIds(s, 2)[0], "food");
+  const csv = transactionsToCSV(s);
+  assert.match(csv, /^date,type,category,note,amount/);
+  assert.match(csv, /"Groceries",-18\.50/);
+  assert.match(csv, /income/);
+});
+
+check("v2: budget template sets limits from income", () => {
+  const s = defaultState();
+  assert.equal(applyBudgetTemplate(s, "gentle", toMinor(2000)), true);
+  assert.equal(s.categories.find((c) => c.id === "food").limitMinor, toMinor(360));
+  assert.equal(applyBudgetTemplate(s, "nope", toMinor(2000)), false);
+});
+
+check("v2: validation, pause countdown, safe share", () => {
+  assert.ok(validateMoneyInput(""));
+  assert.ok(validateMoneyInput("-5"));
+  assert.ok(validateMoneyInput("0"));
+  assert.equal(validateMoneyInput("25.50"), null);
+  const future = { reviewAt: new Date(Date.now() + 5 * 3600000).toISOString() };
+  assert.equal(pauseCountdown(future).due, false);
+  assert.match(pauseCountdown(future).label, /left/);
+  assert.equal(pauseCountdown({ reviewAt: new Date(Date.now() - 1000).toISOString() }).due, true);
+  assert.equal(safeSharePercent(computeSafe(acceptanceState())), 40);
+});
+
+check("v2: demo still matches acceptance safe number", () => {
+  const r = computeSafe(demoState());
+  assert.equal(r.safeMinor, toMinor(400));
+  assert.equal(r.perDayMinor, toMinor(40));
+});
+
+/* ---------- v3 planner tests ---------- */
+
+check("v3: currencies and themes are complete", () => {
+  assert.ok(CURRENCIES.length >= 30);
+  assert.ok(CURRENCIES.every((c) => c.code && c.symbol && c.name));
+  assert.equal(Object.keys(COLOR_THEMES).length, 5);
+  for (const th of Object.values(COLOR_THEMES)) assert.ok(th.vars["--accent"] && th.vars["--bg"]);
+});
+
+check("v3: month summary KPIs", () => {
+  const s = demoState();
+  const month = todayISO().slice(0, 7);
+  const sum = monthSummary(s, month);
+  assert.equal(sum.incomeMinor, toMinor(1950));
+  assert.equal(sum.savedMinor, toMinor(150));
+  assert.equal(sum.debtPaidMinor, toMinor(50));
+  assert.ok(sum.spentMinor > 0);
+  assert.equal(sum.leftMinor, sum.incomeMinor - sum.outMinor);
+  assert.equal(sum.balanceMinor, toMinor(1000));
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+});
+
+check("v3: envelope status levels and income sources", () => {
+  const s = demoState();
+  const month = todayISO().slice(0, 7);
+  const food = s.categories.find((c) => c.id === "food");
+  const st = envelopeStatus(s, food, month);
+  assert.equal(st.spentMinor, toMinor(40.5));
+  assert.equal(st.level, "ok");
+  food.limitMinor = toMinor(45);
+  s.settings.rollover = false;
+  assert.equal(envelopeStatus(s, food, month).level, "near");
+  food.limitMinor = toMinor(30);
+  assert.equal(envelopeStatus(s, food, month).level, "over");
+  assert.equal(incomeReceivedForSource(s, "demo-pay", month), toMinor(1800));
+  assert.equal(incomeReceivedForSource(s, "demo-side", month), toMinor(150));
+});
+
+check("v3: calendar grid is Monday-first and items resolve", () => {
+  const weeks = calendarGrid(2026, 11); // December 2026, 1st is a Tuesday
+  assert.equal(weeks[0][0].date, "2026-11-30"); // Monday
+  assert.equal(weeks[0][1].date, "2026-12-01");
+  assert.ok(weeks.flat().some((c) => c.date === "2026-12-31" && c.inMonth));
+  const s = demoState();
+  const rentDay = s.bills[0].dueDate;
+  assert.ok(calendarItemsForDate(s, rentDay).some((i) => i.kind === "bill" && i.source === "bill"));
+  assert.ok(calendarItemsForDate(s, s.account.nextPayday).some((i) => i.title === "Payday"));
+  assert.ok(upcomingCalendarItems(s, todayISO(), 30).length >= 4);
+});
+
+check("v3: calendar event done applies money once and repeats", () => {
+  const s = demoState();
+  const ev = s.calendarEvents.find((e) => e.id === "demo-ev-1"); // income 100
+  setCalendarEventDone(s, ev.id, true);
+  assert.equal(s.account.balanceMinor, toMinor(1100));
+  assert.equal(ev.done, true);
+  assert.ok(s.calendarEvents.some((e) => e.title === ev.title && !e.done && e.date > ev.date));
+  setCalendarEventDone(s, ev.id, false);
+  assert.equal(s.account.balanceMinor, toMinor(1000));
+  deleteCalendarEvent(s, ev.id);
+  assert.ok(!s.calendarEvents.some((e) => e.id === ev.id));
+});
+
+check("v3: life goals cycle and needed-per-month", () => {
+  assert.equal(cycleLifeGoalStatus("not-started"), "in-progress");
+  assert.equal(cycleLifeGoalStatus("in-progress"), "done");
+  assert.equal(cycleLifeGoalStatus("done"), "not-started");
+  const goal = { targetMinor: toMinor(600), savedMinor: toMinor(120), targetDate: addDaysISO(todayISO(), 90) };
+  const need = neededPerMonth(goal);
+  assert.equal(need.months, 3);
+  assert.equal(need.perMonthMinor, toMinor(160));
+  assert.equal(neededPerMonth({ targetMinor: 100, savedMinor: 100 }).perMonthMinor, 0);
+});
+
+check("v3: track dialog entry types all move money correctly", () => {
+  const s = demoState();
+  trackEntry(s, { type: "spending", amountMinor: toMinor(10), targetId: "food", note: "Bread" });
+  assert.equal(s.account.balanceMinor, toMinor(990));
+  trackEntry(s, { type: "debt", amountMinor: toMinor(70), targetId: "demo-debt" });
+  assert.equal(s.debts[0].balanceMinor, toMinor(530));
+  assert.equal(s.transactions[0].debtId, "demo-debt");
+  trackEntry(s, { type: "savings", amountMinor: toMinor(20), targetId: "demo-goal" });
+  assert.equal(s.goals[0].savedMinor, toMinor(140));
+  trackEntry(s, { type: "income", amountMinor: toMinor(100), targetId: "demo-side" });
+  assert.equal(s.transactions[0].sourceId, "demo-side");
+  assert.equal(s.account.balanceMinor, toMinor(990 - 70 - 20 + 100));
+  // Recurring spending creates a monthly bill for next month.
+  const billsBefore = s.bills.length;
+  trackEntry(s, { type: "spending", amountMinor: toMinor(15), targetId: "subs", note: "Music", recurring: true });
+  assert.equal(s.bills.length, billsBefore + 1);
+  assert.equal(s.bills[s.bills.length - 1].repeat, "monthly");
+});
+
+check("v3: debt payment history delete restores balance", () => {
+  const s = demoState();
+  const tx = applyDebtPayment(s, "demo-debt", toMinor(80));
+  assert.equal(s.debts[0].balanceMinor, toMinor(520));
+  deleteTransaction(s, tx.id);
+  assert.equal(s.debts[0].balanceMinor, toMinor(600));
+  assert.equal(s.account.balanceMinor, toMinor(1000));
+});
+
+check("v3: yearly review, top categories, stats", () => {
+  const s = demoState();
+  const year = Number(todayISO().slice(0, 4));
+  const months = yearlyReview(s, year);
+  assert.equal(months.length, 12);
+  assert.ok(months.reduce((a, m) => a + m.incomeMinor, 0) >= toMinor(1950));
+  assert.ok(months.every((m) => m.netMinor === m.incomeMinor - m.outMinor));
+  const tops = topCategories(s, year);
+  assert.ok(tops.length > 0 && tops[0].totalMinor >= tops[tops.length - 1].totalMinor);
+  const stats = transactionStats(s.transactions);
+  assert.equal(stats.count, s.transactions.length);
+  assert.ok(stats.averageMinor > 0);
+});
+
+check("v3: archive year snapshots and clears, keeps goals and debts", () => {
+  const s = demoState();
+  const year = Number(todayISO().slice(0, 4));
+  const summary = archiveYear(s, year);
+  assert.equal(summary.year, year);
+  assert.ok(summary.incomeMinor >= toMinor(1950));
+  assert.equal(s.yearArchives.length, 1);
+  assert.ok(s.transactions.every((tx) => !tx.date.startsWith(String(year))));
+  assert.equal(s.goals.length, 3);
+  assert.equal(s.debts.length, 2);
+  assert.equal(s.lifeGoals.length, 3);
+  assert.deepEqual(s.monthNotes, {});
+});
+
+check("v3: old v2 backup migrates with safe defaults", () => {
+  const old = defaultState();
+  delete old.incomeSources; delete old.lifeGoals; delete old.monthNotes;
+  delete old.calendarEvents; delete old.yearArchives;
+  delete old.settings.colorTheme; delete old.settings.envelopeMode;
+  const restored = parseBackup(JSON.stringify({ state: old }));
+  assert.deepEqual(restored.incomeSources, []);
+  assert.deepEqual(restored.lifeGoals, []);
+  assert.deepEqual(restored.monthNotes, {});
+  assert.equal(restored.settings.colorTheme, "garden");
+  assert.equal(restored.settings.envelopeMode, "actual");
+  assert.equal(restored.version, 4);
+});
+
+check("v3: demo is rich and still matches acceptance safe number", () => {
+  const s = demoState();
+  assert.equal(s.categories.length, 19);
+  assert.equal(s.incomeSources.length, 2);
+  assert.equal(s.lifeGoals.length, 3);
+  assert.ok(s.calendarEvents.length >= 3);
+  assert.ok(Object.keys(s.monthNotes).length >= 1);
+  const r = computeSafe(s);
+  assert.equal(r.safeMinor, toMinor(400));
+  assert.equal(r.perDayMinor, toMinor(40));
+});
+
+check("v4: demo counter gives 15 changes then locks", () => {
+  assert.equal(DEMO_CHANGE_LIMIT, 15);
+  let used = parseDemoUsed(null);
+  assert.equal(demoChangesLeft(used), 15);
+  for (let i = 0; i < 15; i++) { assert.ok(canDemoChange(used)); used = nextDemoUsed(used); }
+  assert.equal(used, 15);
+  assert.equal(demoChangesLeft(used), 0);
+  assert.equal(canDemoChange(used), false);
+  assert.equal(nextDemoUsed(used), 15); // never past the limit
+  assert.equal(parseDemoUsed("12"), 12);
+  assert.equal(parseDemoUsed("nonsense"), 0);
+  assert.equal(parseDemoUsed(-4), 0);
+  assert.equal(parseDemoUsed(99), 15);
+});
+
+check("v4: space ids are sanitized", () => {
+  assert.equal(sanitizeSpaceId("pc-abc123"), "pc-abc123");
+  assert.equal(sanitizeSpaceId("  Buyer-1042-X7K2 "), "buyer-1042-x7k2");
+  assert.equal(sanitizeSpaceId("demo"), "demo");
+  assert.equal(sanitizeSpaceId(""), null);
+  assert.equal(sanitizeSpaceId("ab"), null);
+  assert.equal(sanitizeSpaceId("../etc/passwd"), null);
+  assert.equal(sanitizeSpaceId("has space"), null);
+  assert.equal(sanitizeSpaceId("under_score"), null);
+  assert.equal(sanitizeSpaceId(null), null);
+  assert.equal(sanitizeSpaceId(42), null);
+});
+
+check("v4: each space has isolated storage names", () => {
+  const a = storageNames("pc-aaaa1111");
+  const b = storageNames("pc-bbbb2222");
+  const demo = storageNames("demo");
+  const plain = storageNames(null);
+  assert.notEqual(a.dbName, b.dbName);
+  assert.notEqual(a.keyPrefix, b.keyPrefix);
+  assert.notEqual(a.dbName, demo.dbName);
+  assert.notEqual(a.keyPrefix, plain.keyPrefix);
+  assert.equal(plain.dbName, "payclear-db");
+  assert.equal(plain.keyPrefix, "payclear:");
+  assert.equal(storageNames("BAD ID!").dbName, "payclear-db"); // invalid falls back to default
+});
+
+check("v4: personal and demo links", () => {
+  const base = "https://example.com/payclear/?tab=plan#top";
+  assert.equal(personalLink(base, "pc-abc123"), "https://example.com/payclear/?space=pc-abc123");
+  assert.equal(demoLink(base), "https://example.com/payclear/?demo=1");
+  assert.equal(personalLink(base, "bad id"), "https://example.com/payclear/");
+  const id = makeSpaceId(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12]));
+  assert.equal(id, "pc-0102030405060708090a0b0c");
+  assert.equal(sanitizeSpaceId(id), id);
+  assert.equal(makeSpaceId([1,2,3]), null);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

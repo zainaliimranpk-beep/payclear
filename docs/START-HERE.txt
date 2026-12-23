@@ -1,0 +1,42 @@
+PayClear — start here (offline copy)
+====================================
+
+PayClear shows one clear number: what is safe to spend today,
+without doing the maths.
+
+Simple setup (about one minute)
+--------------------------------
+1. Unzip this file anywhere you like, for example your Documents
+   folder or your phone's Downloads folder.
+2. Double-click (or tap) PayClear.html. It opens in your normal
+   web browser. No install, no account, no internet needed.
+3. Bookmark the page, or use your browser menu's
+   "Add to Home Screen" / "Install app" if offered, so it is
+   easy to find next time.
+4. Answer three quick questions (balance, next payday, one bill)
+   or skip and explore first. Your safe-to-spend number appears
+   straight away.
+
+Your privacy
+------------
+Your entries are stored only in your browser, on your device.
+Nothing is sent to a server, and nobody else can see your numbers.
+Each personal link opens a separate space, so another person's
+link can never show your entries.
+
+Please back up now and then
+---------------------------
+Because your data lives in your browser, clearing the browser's
+site data would erase it. In PayClear, open More > Backup >
+Export backup (JSON) and keep that file somewhere safe.
+To move to a new phone or computer, open PayClear there and
+import the backup file.
+
+Demo and full version
+---------------------
+The demo uses sample numbers and includes 15 free changes so you
+can try everything. The full version has no limit: your own
+personal link online, or this offline copy, is yours to use
+without limits.
+
+PayClear is a planning tool, not financial or medical advice.

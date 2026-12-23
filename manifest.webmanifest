@@ -1,1 +1,75 @@
-{"background_color":"#f7f0e3","description":"See what is safe to spend today, without doing the maths. Works offline. Your data stays on your device.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icons/icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"icons/icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"icons/icon-512.png","type":"image/png"}],"name":"PayClear","scope":".","short_name":"PayClear","start_url":".","theme_color":"#2f6b4f"}
+{
+  "background_color": "#f7f0e3",
+  "description": "See what is safe to spend today, without doing the maths. Works offline. Your data stays on your device.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icons/icon-512.png",
+      "type": "image/png"
+    }
+  ],
+  "name": "PayClear",
+  "scope": ".",
+  "short_name": "PayClear",
+  "start_url": ".",
+  "theme_color": "#2f6b4f",
+  "shortcuts": [
+    {
+      "name": "Add spending",
+      "short_name": "Spent",
+      "description": "Log money you spent",
+      "url": ".?action=spent",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Add income",
+      "short_name": "Income",
+      "description": "Log money received",
+      "url": ".?action=income",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "See plan",
+      "short_name": "Plan",
+      "description": "Bills and categories",
+      "url": ".?tab=plan",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "categories": [
+    "finance",
+    "productivity"
+  ]
+}

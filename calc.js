@@ -50,42 +50,77 @@ export function uid() {
   return Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
 }
 
+export const CATEGORY_ICONS = ["●", "◆", "▲", "■", "★", "♥", "✿", "☀"];
+export const CATEGORY_COLORS = ["#2f6b4f", "#c97b4a", "#7a6fc0", "#4a86c9", "#c04a7a", "#8a9a3b", "#3b9a8a", "#9a6a3b"];
+export const ACCENTS = {
+  green: { label: "Calm green", value: "#2f6b4f" },
+  plum: { label: "Soft plum", value: "#7a4a6b" },
+  ocean: { label: "Quiet ocean", value: "#33658a" },
+  clay: { label: "Warm clay", value: "#a85b38" },
+};
+export const BUFFER_PRESETS = [0, 2500, 5000, 10000, 20000];
+export const PAY_FREQUENCIES = ["weekly", "biweekly", "monthly", "irregular"];
+
 export function defaultState() {
   return {
-    version: 1,
+    version: 4,
     onboarded: false,
     settings: {
       currency: "USD",
       bufferMinor: 5000,
       theme: "system",
+      accent: "green",
+      payFrequency: "biweekly",
       irregularIncome: false,
       celebrations: true,
       lastBackupAt: null,
       demo: false,
       etsyLink: ETSY_LINK,
       rollover: true,
+      colorTheme: "garden",
+      customAccent: "",
+      envelopeMode: "actual",
     },
     account: {
       balanceMinor: 0,
       nextPayday: addDaysISO(todayISO(), 14),
       payAmountMinor: 0,
+      startingBalanceMinor: 0,
       lastSeenAt: null,
     },
     bills: [],
     transactions: [],
     categories: [
-      { id: "food", name: "Food", limitMinor: 30000 },
-      { id: "travel", name: "Travel", limitMinor: 10000 },
-      { id: "home", name: "Home", limitMinor: 15000 },
-      { id: "fun", name: "Fun", limitMinor: 10000 },
-      { id: "other", name: "Other", limitMinor: 10000 },
+      { id: "food", name: "Food", limitMinor: 30000, icon: "✿", color: "#2f6b4f" },
+      { id: "travel", name: "Travel", limitMinor: 10000, icon: "☀", color: "#4a86c9" },
+      { id: "home", name: "Home", limitMinor: 15000, icon: "■", color: "#c97b4a" },
+      { id: "fun", name: "Fun", limitMinor: 10000, icon: "★", color: "#c04a7a" },
+      { id: "other", name: "Other", limitMinor: 10000, icon: "●", color: "#7a6fc0" },
     ],
     goals: [],
     debts: [],
     pauseList: [],
     monthSnapshots: [],
+    incomeSources: [],
+    lifeGoals: [],
+    monthNotes: {},
+    calendarEvents: [],
+    yearArchives: [],
   };
 }
+
+export const DEMO_CATEGORIES = [
+  ["food","Food & groceries",42000,"✿","#2f6b4f"],["home","Home & bills",26000,"■","#c97b4a"],
+  ["travel","Travel & fuel",14000,"☀","#4a86c9"],["fun","Fun & days out",12000,"★","#c04a7a"],
+  ["health","Health",9000,"♥","#3b9a8a"],["kids","Kids & family",16000,"☀","#e08a3c"],
+  ["pets","Pets",6000,"●","#8a9a3b"],["clothes","Clothes",10000,"◆","#7a6fc0"],
+  ["eating","Eating out",11000,"✿","#d1603d"],["phone","Phone & internet",7000,"▲","#33658a"],
+  ["gifts","Gifts & giving",8000,"♥","#b04a8a"],["learning","Learning",7000,"★","#5b7a3b"],
+  ["work","Work costs",6000,"■","#6b6f8a"],["car","Car & repairs",12000,"▲","#4a6b8a"],
+  ["beauty","Care & beauty",6000,"✿","#c07a9a"],["subs","Subscriptions",5000,"●","#7a4a6b"],
+  ["garden","Home & garden",7000,"✿","#4a8a5b"],["treats","Little treats",5000,"★","#e0a83c"],
+  ["other","Other",10000,"●","#7a6fc0"],
+];
 
 export function demoState(today = todayISO()) {
   const s = defaultState();
@@ -96,22 +131,67 @@ export function demoState(today = todayISO()) {
     balanceMinor: 100000,
     nextPayday: addDaysISO(today, 10),
     payAmountMinor: 180000,
+    startingBalanceMinor: 85000,
     lastSeenAt: today,
   };
+  s.categories = DEMO_CATEGORIES.map(([id, name, limitMinor, icon, color]) => ({ id, name, limitMinor, icon, color }));
   s.bills = [
     { id: "demo-rent", name: "Rent share", amountMinor: 40000, dueDate: addDaysISO(today, 4), paid: false, paidAt: null, repeat: "monthly" },
     { id: "demo-phone", name: "Phone", amountMinor: 2500, dueDate: addDaysISO(today, 12), paid: false, paidAt: null, repeat: "monthly" },
     { id: "demo-internet", name: "Internet", amountMinor: 3000, dueDate: addDaysISO(today, 16), paid: false, paidAt: null, repeat: "monthly" },
+    { id: "demo-water", name: "Water", amountMinor: 1800, dueDate: addDaysISO(today, -6), paid: true, paidAt: addDaysISO(today, -6), repeat: "monthly" },
   ];
   s.goals = [
-    { id: "demo-goal", name: "Calm cushion", targetMinor: 50000, savedMinor: 12000, plannedMinor: 10000, plannedMovedMinor: 0 },
+    { id: "demo-goal", name: "Calm cushion", targetMinor: 50000, savedMinor: 12000, plannedMinor: 10000, plannedMovedMinor: 0, icon: "♥", color: "#2f6b4f", targetDate: addDaysISO(today, 120) },
+    { id: "demo-goal-2", name: "Weekend away", targetMinor: 30000, savedMinor: 21000, plannedMinor: 0, plannedMovedMinor: 0, icon: "☀", color: "#c97b4a", targetDate: addDaysISO(today, 60) },
+    { id: "demo-goal-3", name: "New bike fund", targetMinor: 45000, savedMinor: 6000, plannedMinor: 0, plannedMovedMinor: 0, icon: "★", color: "#4a86c9", targetDate: addDaysISO(today, 210) },
   ];
   s.debts = [
-    { id: "demo-debt", name: "Card", balanceMinor: 60000, minimumMinor: 5000, dueDate: addDaysISO(today, 6), minimumPaid: false, apr: 19.9 },
+    { id: "demo-debt", name: "Card", balanceMinor: 60000, minimumMinor: 5000, dueDate: addDaysISO(today, 6), minimumPaid: false, apr: 19.9, icon: "◆", color: "#9c3d2e" },
+    { id: "demo-debt-2", name: "Store account", balanceMinor: 18000, minimumMinor: 2500, dueDate: addDaysISO(today, 15), minimumPaid: false, apr: 9.5, icon: "■", color: "#7a6fc0" },
   ];
+  s.incomeSources = [
+    { id: "demo-pay", name: "Main pay", expectedMinor: 180000, repeat: "biweekly" },
+    { id: "demo-side", name: "Side work", expectedMinor: 25000, repeat: "monthly" },
+  ];
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const prevMonth = previousMonthPrefix(today.slice(0, 7));
+  const inMonth = (offset) => {
+    const d = addDaysISO(today, offset);
+    return d.slice(0, 7) === today.slice(0, 7) ? d : monthStart;
+  };
   s.transactions = [
-    { id: "demo-t1", type: "spent", amountMinor: 1850, categoryId: "food", date: addDaysISO(today, -1), note: "Groceries" },
-    { id: "demo-t2", type: "spent", amountMinor: 900, categoryId: "travel", date: addDaysISO(today, -2), note: "Bus pass top-up" },
+    { id: "demo-t1", type: "spent", amountMinor: 1850, categoryId: "food", date: inMonth(-1), note: "Groceries" },
+    { id: "demo-t2", type: "spent", amountMinor: 900, categoryId: "travel", date: inMonth(-2), note: "Bus pass top-up" },
+    { id: "demo-t3", type: "spent", amountMinor: 1400, categoryId: "fun", date: inMonth(-3), note: "Cinema with a friend" },
+    { id: "demo-t4", type: "spent", amountMinor: 2200, categoryId: "food", date: inMonth(-5), note: "Market shop" },
+    { id: "demo-t5", type: "income", amountMinor: 180000, categoryId: "other", date: inMonth(-4), note: "Main pay", sourceId: "demo-pay" },
+    { id: "demo-t6", type: "income", amountMinor: 15000, categoryId: "other", date: inMonth(-2), note: "Side work", sourceId: "demo-side" },
+    { id: "demo-t7", type: "spent", amountMinor: 3200, categoryId: "eating", date: inMonth(-1), note: "Lunch with family" },
+    { id: "demo-t8", type: "spent", amountMinor: 2600, categoryId: "kids", date: inMonth(-4), note: "School bits" },
+    { id: "demo-t9", type: "spent", amountMinor: 1500, categoryId: "health", date: inMonth(-3), note: "Pharmacy" },
+    { id: "demo-t10", type: "spent", amountMinor: 1100, categoryId: "subs", date: inMonth(-2), note: "Music app" },
+    { id: "demo-t11", type: "spent", amountMinor: 800, categoryId: "treats", date: today, note: "Coffee and cake" },
+    { id: "demo-t12", type: "savings", amountMinor: 6000, categoryId: "other", date: inMonth(-4), note: "Saved: Calm cushion", goalId: "demo-goal" },
+    { id: "demo-t13", type: "savings", amountMinor: 9000, categoryId: "other", date: inMonth(-3), note: "Saved: Weekend away", goalId: "demo-goal-2" },
+    { id: "demo-t14", type: "debt", amountMinor: 5000, categoryId: "other", date: inMonth(-5), note: "Debt payment: Card", debtId: "demo-debt" },
+    { id: "demo-t15", type: "bill", amountMinor: 1800, categoryId: "home", date: addDaysISO(today, -6), note: "Water" },
+    { id: "demo-p1", type: "income", amountMinor: 180000, categoryId: "other", date: `${prevMonth}-05`, note: "Main pay", sourceId: "demo-pay" },
+    { id: "demo-p2", type: "spent", amountMinor: 21000, categoryId: "food", date: `${prevMonth}-10`, note: "Monthly groceries" },
+    { id: "demo-p3", type: "spent", amountMinor: 9000, categoryId: "travel", date: `${prevMonth}-12`, note: "Fuel and bus" },
+    { id: "demo-p4", type: "savings", amountMinor: 6000, categoryId: "other", date: `${prevMonth}-06`, note: "Saved: Calm cushion", goalId: "demo-goal" },
+    { id: "demo-p5", type: "debt", amountMinor: 5000, categoryId: "other", date: `${prevMonth}-08`, note: "Debt payment: Card", debtId: "demo-debt" },
+  ];
+  s.lifeGoals = [
+    { id: "demo-life-1", title: "Walk after dinner three times a week", targetDate: addDaysISO(today, 30), note: "Short and easy counts.", status: "in-progress" },
+    { id: "demo-life-2", title: "Sort the paperwork drawer", targetDate: addDaysISO(today, 14), note: "One folder at a time.", status: "not-started" },
+    { id: "demo-life-3", title: "Book a weekend away", targetDate: addDaysISO(today, 60), note: "Weekend fund is nearly there.", status: "done" },
+  ];
+  s.monthNotes = { [today.slice(0, 7)]: "Demo note: rent is the big one this month. Small treats are planned, not a problem." };
+  s.calendarEvents = [
+    { id: "demo-ev-1", title: "Side work payment expected", type: "income", amountMinor: 10000, date: addDaysISO(today, 8), repeat: "monthly", done: false, applied: false, note: "" },
+    { id: "demo-ev-2", title: "Move money to Weekend away", type: "savings", amountMinor: 4500, date: addDaysISO(today, 3), repeat: "none", done: false, applied: false, note: "", goalId: "demo-goal-2" },
+    { id: "demo-ev-3", title: "Card payment day", type: "debt", amountMinor: 5000, date: addDaysISO(today, 6), repeat: "monthly", done: false, applied: false, note: "", debtId: "demo-debt" },
   ];
   s.pauseList = [
     { id: "demo-pause", name: "New headphones", amountMinor: 4500, parkedAt: new Date().toISOString(), reviewAt: new Date(Date.now() + 86400000).toISOString() },
@@ -182,12 +262,9 @@ export function payBill(state, billId, today = todayISO()) {
   state.transactions.unshift({
     id: uid(), type: "bill", amountMinor: bill.amountMinor, categoryId: "home", date: today, note: bill.name,
   });
-  // Monthly bills roll forward to next month as a fresh unpaid copy.
-  if (bill.repeat === "monthly") {
-    const d = new Date(`${bill.dueDate}T12:00:00`);
-    d.setMonth(d.getMonth() + 1);
-    state.bills.push({ ...bill, id: uid(), dueDate: todayISO(d), paid: false, paidAt: null });
-  }
+  // Recurring bills roll forward as a fresh unpaid copy.
+  const next = nextOccurrence(bill.dueDate, bill.repeat);
+  if (next) state.bills.push({ ...bill, id: uid(), dueDate: next, paid: false, paidAt: null });
   return bill;
 }
 
@@ -247,6 +324,9 @@ export function yearlyReview(state, year) {
     spentMinor: 0,
     billsMinor: 0,
     untrackedMinor: 0,
+    incomeMinor: 0,
+    savedMinor: 0,
+    debtMinor: 0,
   }));
   for (const tx of state.transactions) {
     const idx = Number(tx.date.slice(5, 7)) - 1;
@@ -254,6 +334,13 @@ export function yearlyReview(state, year) {
     if (tx.type === "spent") months[idx].spentMinor += tx.amountMinor;
     if (tx.type === "bill") months[idx].billsMinor += tx.amountMinor;
     if (tx.type === "untracked") months[idx].untrackedMinor += tx.signedMinor || 0;
+    if (tx.type === "income") months[idx].incomeMinor += tx.amountMinor;
+    if (tx.type === "savings") months[idx].savedMinor += tx.amountMinor;
+    if (tx.type === "debt") months[idx].debtMinor += tx.amountMinor;
+  }
+  for (const m of months) {
+    m.outMinor = m.spentMinor + m.billsMinor + m.savedMinor + m.debtMinor;
+    m.netMinor = m.incomeMinor - m.outMinor;
   }
   return months;
 }
@@ -281,6 +368,12 @@ export function parseBackup(text) {
     debts: Array.isArray(state.debts) ? state.debts : [],
     pauseList: Array.isArray(state.pauseList) ? state.pauseList : [],
     monthSnapshots: Array.isArray(state.monthSnapshots) ? state.monthSnapshots : [],
+    incomeSources: Array.isArray(state.incomeSources) ? state.incomeSources : [],
+    lifeGoals: Array.isArray(state.lifeGoals) ? state.lifeGoals : [],
+    monthNotes: state.monthNotes && typeof state.monthNotes === "object" && !Array.isArray(state.monthNotes) ? state.monthNotes : {},
+    calendarEvents: Array.isArray(state.calendarEvents) ? state.calendarEvents : [],
+    yearArchives: Array.isArray(state.yearArchives) ? state.yearArchives : [],
+    version: 4,
   };
 }
 
@@ -306,4 +399,600 @@ export function billsToICS(state, currency = "USD") {
   }
   lines.push("END:VCALENDAR");
   return lines.join("\r\n");
+}
+
+/* ---------- v2 planner logic ---------- */
+
+export function nextOccurrence(iso, repeat) {
+  if (!iso || !repeat || repeat === "none") return null;
+  if (repeat === "weekly") return addDaysISO(iso, 7);
+  if (repeat === "biweekly") return addDaysISO(iso, 14);
+  const d = new Date(`${iso}T12:00:00`);
+  if (repeat === "monthly") d.setMonth(d.getMonth() + 1);
+  else if (repeat === "yearly") d.setFullYear(d.getFullYear() + 1);
+  else return null;
+  return todayISO(d);
+}
+
+export function nextPaydayAfter(iso, frequency) {
+  if (frequency === "weekly") return addDaysISO(iso, 7);
+  if (frequency === "biweekly") return addDaysISO(iso, 14);
+  if (frequency === "monthly") return nextOccurrence(iso, "monthly");
+  return iso; // irregular: user sets each payday by hand
+}
+
+export function validateMoneyInput(value, { allowZero = false, label = "Amount" } = {}) {
+  if (value === "" || value === null || value === undefined) return `${label} is needed.`;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return `${label} needs to be a number, like 25 or 25.50.`;
+  if (n < 0) return `${label} cannot be below zero.`;
+  if (!allowZero && n === 0) return `${label} needs to be more than zero.`;
+  if (n > 100000000) return `${label} looks very large. Please check it.`;
+  return null;
+}
+
+export function applyIncome(state, { amountMinor, date = todayISO(), note = "Income", advancePayday = false }) {
+  state.account.balanceMinor += amountMinor;
+  const tx = { id: uid(), type: "income", amountMinor, categoryId: "other", date, note };
+  state.transactions.unshift(tx);
+  if (advancePayday && state.settings.payFrequency !== "irregular") {
+    state.account.nextPayday = nextPaydayAfter(state.account.nextPayday, state.settings.payFrequency);
+    // Planned savings for the new period start fresh.
+    for (const g of state.goals) g.plannedMovedMinor = 0;
+    for (const d of state.debts) if (d.balanceMinor > 0) d.minimumPaid = false;
+  }
+  return tx;
+}
+
+export function transferToSavings(state, goalId, amountMinor, date = todayISO()) {
+  const goal = state.goals.find((g) => g.id === goalId);
+  if (!goal || amountMinor <= 0) return null;
+  goal.savedMinor += amountMinor;
+  goal.plannedMovedMinor = Math.min(goal.plannedMinor || 0, (goal.plannedMovedMinor || 0) + amountMinor);
+  state.account.balanceMinor -= amountMinor;
+  const tx = { id: uid(), type: "savings", amountMinor, categoryId: "other", date, note: `Saved: ${goal.name}`, goalId };
+  state.transactions.unshift(tx);
+  return tx;
+}
+
+// Reverse a transaction's effect on balance (and goal, for savings).
+export function deleteTransaction(state, txId) {
+  const idx = state.transactions.findIndex((t) => t.id === txId);
+  if (idx < 0) return null;
+  const [tx] = state.transactions.splice(idx, 1);
+  if (tx.type === "income") state.account.balanceMinor -= tx.amountMinor;
+  else if (tx.type === "untracked") state.account.balanceMinor -= tx.signedMinor || 0;
+  else state.account.balanceMinor += tx.amountMinor;
+  if (tx.type === "savings" && tx.goalId) {
+    const goal = state.goals.find((g) => g.id === tx.goalId);
+    if (goal) {
+      goal.savedMinor = Math.max(0, goal.savedMinor - tx.amountMinor);
+      goal.plannedMovedMinor = Math.max(0, (goal.plannedMovedMinor || 0) - tx.amountMinor);
+    }
+  }
+  if (tx.type === "debt" && tx.debtId) {
+    const debt = state.debts.find((d) => d.id === tx.debtId);
+    if (debt) debt.balanceMinor += tx.amountMinor;
+  }
+  return tx;
+}
+
+export function editTransaction(state, txId, { amountMinor, categoryId, date, note }) {
+  const tx = state.transactions.find((t) => t.id === txId);
+  if (!tx || amountMinor <= 0) return null;
+  const delta = amountMinor - tx.amountMinor;
+  if (tx.type === "income") state.account.balanceMinor += delta;
+  else if (tx.type !== "untracked") state.account.balanceMinor -= delta;
+  if (tx.type === "savings" && tx.goalId) {
+    const goal = state.goals.find((g) => g.id === tx.goalId);
+    if (goal) goal.savedMinor = Math.max(0, goal.savedMinor + delta);
+  }
+  if (tx.type === "debt" && tx.debtId) {
+    const debt = state.debts.find((d) => d.id === tx.debtId);
+    if (debt) debt.balanceMinor = Math.max(0, debt.balanceMinor - delta);
+  }
+  tx.amountMinor = amountMinor;
+  if (categoryId) tx.categoryId = categoryId;
+  if (date) tx.date = date;
+  if (note !== undefined) tx.note = note;
+  return tx;
+}
+
+export function whatIf(state, spendMinor, today = todayISO()) {
+  const now = computeSafe(state, today);
+  const safeAfterMinor = now.safeMinor - spendMinor;
+  return {
+    spendMinor,
+    safeNowMinor: now.safeMinor,
+    perDayNowMinor: now.perDayMinor,
+    safeAfterMinor,
+    perDayAfterMinor: Math.round(safeAfterMinor / now.days),
+    days: now.days,
+    staysPositive: safeAfterMinor >= 0,
+  };
+}
+
+// Simulate paying minimums on every debt plus `extraMinor` on the first
+// debt in the chosen order, with monthly interest at apr/12.
+export function debtProjection(debts, strategy = "interest", extraMinor = 0, maxMonths = 600) {
+  const sim = debtOrder(debts, strategy).map((d) => ({
+    id: d.id, name: d.name, balanceMinor: d.balanceMinor,
+    minimumMinor: Math.max(0, d.minimumMinor || 0), apr: d.apr || 0,
+  }));
+  if (!sim.length) return { months: 0, totalInterestMinor: 0, totalPaidMinor: 0, clears: true, order: [] };
+  let months = 0, totalInterestMinor = 0, totalPaidMinor = 0;
+  while (sim.some((d) => d.balanceMinor > 0) && months < maxMonths) {
+    months++;
+    for (const d of sim) {
+      if (d.balanceMinor <= 0) continue;
+      const interest = Math.round(d.balanceMinor * (d.apr / 100 / 12));
+      d.balanceMinor += interest;
+      totalInterestMinor += interest;
+    }
+    let extraLeft = extraMinor;
+    for (const d of sim) {
+      if (d.balanceMinor <= 0) continue;
+      let pay = Math.min(d.balanceMinor, d.minimumMinor);
+      if (extraLeft > 0) { const add = Math.min(extraLeft, d.balanceMinor - pay); pay += add; extraLeft -= add; }
+      d.balanceMinor -= pay;
+      totalPaidMinor += pay;
+    }
+    // If payments cannot cover interest, it will never clear.
+    if (months > 12 && sim.every((d) => d.balanceMinor <= 0 || d.minimumMinor + extraMinor <= Math.round(d.balanceMinor * (d.apr / 100 / 12)))) break;
+  }
+  const clears = sim.every((d) => d.balanceMinor <= 0);
+  return { months: clears ? months : null, totalInterestMinor, totalPaidMinor, clears, order: sim.map((d) => d.name) };
+}
+
+export function goalPlanner(goal, perPeriodMinor) {
+  const leftMinor = Math.max(0, (goal.targetMinor || 0) - (goal.savedMinor || 0));
+  if (leftMinor === 0) return { leftMinor, periods: 0, perPeriodMinor };
+  if (!perPeriodMinor || perPeriodMinor <= 0) return { leftMinor, periods: null, perPeriodMinor: 0 };
+  return { leftMinor, periods: Math.ceil(leftMinor / perPeriodMinor), perPeriodMinor };
+}
+
+export function requiredPerPeriod(goal, periods) {
+  const leftMinor = Math.max(0, (goal.targetMinor || 0) - (goal.savedMinor || 0));
+  if (!periods || periods <= 0) return leftMinor;
+  return Math.ceil(leftMinor / periods);
+}
+
+export function upcomingTimeline(state, today = todayISO(), horizonDays = 30) {
+  const end = addDaysISO(today, horizonDays);
+  const items = [];
+  for (const b of state.bills) {
+    if (!b.paid && b.dueDate <= end) items.push({ kind: "bill", id: b.id, name: b.name, amountMinor: b.amountMinor, date: b.dueDate, overdue: b.dueDate < today });
+  }
+  for (const d of state.debts) {
+    if (!d.minimumPaid && d.balanceMinor > 0 && d.dueDate <= end) items.push({ kind: "debt", id: d.id, name: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date: d.dueDate, overdue: d.dueDate < today });
+  }
+  if (state.account.nextPayday <= end) {
+    items.push({ kind: "payday", id: "payday", name: "Payday", amountMinor: state.account.payAmountMinor || 0, date: state.account.nextPayday, overdue: state.account.nextPayday < today });
+  }
+  for (const p of state.pauseList) {
+    const date = todayISO(new Date(p.reviewAt));
+    if (date <= end) items.push({ kind: "pause", id: p.id, name: `Decide: ${p.name}`, amountMinor: p.amountMinor, date, overdue: false });
+  }
+  return items.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
+}
+
+export function weeklySpending(state, today = todayISO()) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDaysISO(today, i - 6);
+    return { date, label: new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" }), spentMinor: 0 };
+  });
+  for (const tx of state.transactions) {
+    if (tx.type !== "spent") continue;
+    const day = days.find((d) => d.date === tx.date);
+    if (day) day.spentMinor += tx.amountMinor;
+  }
+  return days;
+}
+
+export function insights(state, today = todayISO()) {
+  const month = today.slice(0, 7);
+  const actuals = categoryActuals(state, month);
+  let biggest = null;
+  for (const c of state.categories) {
+    const spent = actuals[c.id] || 0;
+    if (spent > 0 && (!biggest || spent > biggest.spentMinor)) biggest = { id: c.id, name: c.name, spentMinor: spent };
+  }
+  const monthSpentMinor = Object.values(actuals).reduce((a, b) => a + b, 0);
+  const dayOfMonth = Math.max(1, Number(today.slice(8, 10)));
+  const r = computeSafe(state, today);
+  const billsCovered = r.balanceMinor >= r.billsMinor + r.debtMinor;
+  const incomeMonthMinor = state.transactions
+    .filter((t) => t.type === "income" && t.date.startsWith(month))
+    .reduce((a, t) => a + t.amountMinor, 0);
+  return {
+    biggestCategory: biggest,
+    monthSpentMinor,
+    averagePerDayMinor: Math.round(monthSpentMinor / dayOfMonth),
+    billsCovered,
+    billsDueMinor: r.billsMinor + r.debtMinor,
+    incomeMonthMinor,
+    savedTotalMinor: state.goals.reduce((a, g) => a + (g.savedMinor || 0), 0),
+  };
+}
+
+export function filterTransactions(state, { query = "", type = "all", categoryId = "all" } = {}) {
+  const q = query.trim().toLowerCase();
+  const catName = (id) => state.categories.find((c) => c.id === id)?.name || "";
+  return state.transactions.filter((tx) => {
+    if (type !== "all" && tx.type !== type) return false;
+    if (categoryId !== "all" && tx.categoryId !== categoryId) return false;
+    if (!q) return true;
+    return [tx.note || "", catName(tx.categoryId), tx.date, tx.type].join(" ").toLowerCase().includes(q);
+  });
+}
+
+export function recentCategoryIds(state, limit = 3) {
+  const seen = [];
+  for (const tx of state.transactions) {
+    if (tx.type === "spent" && tx.categoryId && !seen.includes(tx.categoryId)) seen.push(tx.categoryId);
+    if (seen.length >= limit) break;
+  }
+  return seen;
+}
+
+export function transactionsToCSV(state) {
+  const catName = (id) => state.categories.find((c) => c.id === id)?.name || "Other";
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["date", "type", "category", "note", "amount"].join(",")];
+  for (const tx of [...state.transactions].sort((a, b) => a.date.localeCompare(b.date))) {
+    const signed = tx.type === "income" ? tx.amountMinor
+      : tx.type === "untracked" ? (tx.signedMinor || 0) : -tx.amountMinor;
+    rows.push([tx.date, tx.type, cell(catName(tx.categoryId)), cell(tx.note || ""), (signed / 100).toFixed(2)].join(","));
+  }
+  return rows.join("\n");
+}
+
+// Monthly budget templates: shares of expected monthly income per category id.
+export const BUDGET_TEMPLATES = {
+  gentle: { label: "Gentle starter", shares: { food: 0.18, travel: 0.06, home: 0.12, fun: 0.06, other: 0.08 } },
+  balanced: { label: "Balanced", shares: { food: 0.15, travel: 0.05, home: 0.15, fun: 0.05, other: 0.10 } },
+  focused: { label: "Focused saving", shares: { food: 0.12, travel: 0.04, home: 0.12, fun: 0.03, other: 0.05 } },
+};
+
+export function applyBudgetTemplate(state, templateId, monthlyIncomeMinor) {
+  const template = BUDGET_TEMPLATES[templateId];
+  if (!template || monthlyIncomeMinor <= 0) return false;
+  for (const c of state.categories) {
+    const share = template.shares[c.id];
+    if (share !== undefined) c.limitMinor = Math.round(monthlyIncomeMinor * share);
+  }
+  return true;
+}
+
+export function pauseCountdown(pause, now = new Date()) {
+  const ms = new Date(pause.reviewAt).getTime() - now.getTime();
+  if (ms <= 0) return { due: true, label: "Time to decide" };
+  const hours = Math.floor(ms / 3600000);
+  const minutes = Math.floor((ms % 3600000) / 60000);
+  return { due: false, label: hours > 0 ? `${hours}h ${minutes}m left` : `${minutes}m left` };
+}
+
+export function safeSharePercent(result) {
+  if (!result.balanceMinor || result.balanceMinor <= 0) return result.safeMinor > 0 ? 100 : 0;
+  return Math.max(0, Math.min(100, Math.round((result.safeMinor / result.balanceMinor) * 100)));
+}
+
+/* ---------- v3 planner logic ---------- */
+
+export const CURRENCIES = [
+  ["USD","$","US dollar"],["EUR","€","Euro"],["GBP","£","British pound"],["PKR","Rs","Pakistani rupee"],
+  ["INR","₹","Indian rupee"],["AED","د.إ","UAE dirham"],["SAR","ر.س","Saudi riyal"],["CAD","$","Canadian dollar"],
+  ["AUD","$","Australian dollar"],["NZD","$","New Zealand dollar"],["CHF","CHF","Swiss franc"],["JPY","¥","Japanese yen"],
+  ["CNY","¥","Chinese yuan"],["SGD","$","Singapore dollar"],["HKD","$","Hong Kong dollar"],["ZAR","R","South African rand"],
+  ["NGN","₦","Nigerian naira"],["KES","KSh","Kenyan shilling"],["GHS","GH₵","Ghanaian cedi"],["BDT","৳","Bangladeshi taka"],
+  ["LKR","Rs","Sri Lankan rupee"],["NPR","Rs","Nepalese rupee"],["MYR","RM","Malaysian ringgit"],["IDR","Rp","Indonesian rupiah"],
+  ["PHP","₱","Philippine peso"],["THB","฿","Thai baht"],["VND","₫","Vietnamese dong"],["KRW","₩","South Korean won"],
+  ["SEK","kr","Swedish krona"],["NOK","kr","Norwegian krone"],["DKK","kr","Danish krone"],["PLN","zł","Polish złoty"],
+  ["TRY","₺","Turkish lira"],["BRL","R$","Brazilian real"],["MXN","$","Mexican peso"],["EGP","E£","Egyptian pound"],
+].map(([code, symbol, name]) => ({ code, symbol, name }));
+
+// Five original cozy palettes. Each sets the CSS custom properties the UI uses.
+export const COLOR_THEMES = {
+  garden: { label: "Garden cream", vars: { "--bg":"#f7f0e3","--bg-soft":"#f1e6d2","--surface":"#fffaf1","--surface-2":"#fdf3e0","--ink":"#22362b","--muted":"#52665a","--accent":"#2f6b4f","--accent-soft":"#dcecdf","--peach":"#f4cf9f","--border":"#ddcfb4" } },
+  peach: { label: "Peach morning", vars: { "--bg":"#fdf1e7","--bg-soft":"#f9e2d0","--surface":"#fffaf4","--surface-2":"#fdeede","--ink":"#3d2a1e","--muted":"#7a5f4d","--accent":"#b05c2e","--accent-soft":"#f6ddc8","--peach":"#f2b98a","--border":"#eccdb2" } },
+  lilac: { label: "Soft lilac", vars: { "--bg":"#f3eff8","--bg-soft":"#e6ddf2","--surface":"#fcfaff","--surface-2":"#efe8f8","--ink":"#2e2742","--muted":"#5f5675","--accent":"#6b4f9e","--accent-soft":"#e2d7f2","--peach":"#e8c8e0","--border":"#d5c8e8" } },
+  seaside: { label: "Quiet seaside", vars: { "--bg":"#edf4f4","--bg-soft":"#d9e9e9","--surface":"#f8fcfc","--surface-2":"#e6f1f1","--ink":"#1e3336","--muted":"#4d666a","--accent":"#2e6b7a","--accent-soft":"#d2e6e6","--peach":"#f0d3a3","--border":"#bfd9d9" } },
+  rose: { label: "Rose paper", vars: { "--bg":"#faf0f1","--bg-soft":"#f3dde0","--surface":"#fffafa","--surface-2":"#f9e8ea","--ink":"#3d2429","--muted":"#77555e","--accent":"#9e4a5c","--accent-soft":"#f2d7dc","--peach":"#f2c9a3","--border":"#e8c8ce" } },
+};
+
+export function monthPrefixOf(iso) { return String(iso).slice(0, 7); }
+
+export function shiftMonth(monthPrefix, delta) {
+  const [y, m] = monthPrefix.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthSummary(state, monthPrefix) {
+  let incomeMinor = 0, spentMinor = 0, billsMinor = 0, savedMinor = 0, debtPaidMinor = 0, count = 0;
+  for (const tx of state.transactions) {
+    if (!tx.date.startsWith(monthPrefix)) continue;
+    count++;
+    if (tx.type === "income") incomeMinor += tx.amountMinor;
+    else if (tx.type === "spent") spentMinor += tx.amountMinor;
+    else if (tx.type === "bill") billsMinor += tx.amountMinor;
+    else if (tx.type === "savings") savedMinor += tx.amountMinor;
+    else if (tx.type === "debt") debtPaidMinor += tx.amountMinor;
+  }
+  const outMinor = spentMinor + billsMinor + savedMinor + debtPaidMinor;
+  return {
+    month: monthPrefix, incomeMinor, spentMinor, billsMinor, savedMinor, debtPaidMinor,
+    outMinor, leftMinor: incomeMinor - outMinor, balanceMinor: state.account.balanceMinor, count,
+  };
+}
+
+export function topCategories(state, year, limit = 6) {
+  const totals = {};
+  for (const tx of state.transactions) {
+    if (tx.type === "spent" && tx.date.startsWith(String(year))) {
+      totals[tx.categoryId] = (totals[tx.categoryId] || 0) + tx.amountMinor;
+    }
+  }
+  return Object.entries(totals)
+    .map(([id, totalMinor]) => ({ id, name: state.categories.find((c) => c.id === id)?.name || "Other",
+      color: state.categories.find((c) => c.id === id)?.color || "#2f6b4f", totalMinor }))
+    .sort((a, b) => b.totalMinor - a.totalMinor).slice(0, limit);
+}
+
+export function incomeReceivedForSource(state, sourceId, monthPrefix) {
+  return state.transactions
+    .filter((t) => t.type === "income" && t.sourceId === sourceId && t.date.startsWith(monthPrefix))
+    .reduce((a, t) => a + t.amountMinor, 0);
+}
+
+export function envelopeStatus(state, category, monthPrefix) {
+  const spentMinor = categoryActuals(state, monthPrefix)[category.id] || 0;
+  const budgetMinor = rolledLimit(state, category, monthPrefix);
+  const remainingMinor = budgetMinor - spentMinor;
+  const percent = budgetMinor > 0 ? Math.round((spentMinor / budgetMinor) * 100) : (spentMinor > 0 ? 100 : 0);
+  return { spentMinor, budgetMinor, remainingMinor, percent,
+    level: remainingMinor < 0 ? "over" : percent >= 80 ? "near" : "ok" };
+}
+
+// Monday-first month grid: array of weeks, each 7 cells {date, inMonth}.
+export function calendarGrid(year, monthIndex) {
+  const first = new Date(year, monthIndex, 1);
+  const lead = (first.getDay() + 6) % 7; // Monday = 0
+  const start = new Date(year, monthIndex, 1 - lead);
+  const weeks = [];
+  for (let w = 0; w < 6; w++) {
+    const week = [];
+    for (let d = 0; d < 7; d++) {
+      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
+      week.push({ date: todayISO(date), inMonth: date.getMonth() === monthIndex });
+    }
+    weeks.push(week);
+    if (week[6].date >= todayISO(new Date(year, monthIndex + 1, 0))) break;
+  }
+  return weeks;
+}
+
+export const LIFE_GOAL_STATUSES = ["not-started", "in-progress", "done"];
+export function cycleLifeGoalStatus(status) {
+  const i = LIFE_GOAL_STATUSES.indexOf(status);
+  return LIFE_GOAL_STATUSES[(i + 1) % LIFE_GOAL_STATUSES.length];
+}
+
+export function neededPerMonth(goal, today = todayISO()) {
+  const leftMinor = Math.max(0, (goal.targetMinor || 0) - (goal.savedMinor || 0));
+  if (leftMinor === 0) return { leftMinor, months: 0, perMonthMinor: 0 };
+  if (!goal.targetDate) return { leftMinor, months: null, perMonthMinor: null };
+  const days = daysBetween(today, goal.targetDate);
+  const months = Math.max(1, Math.ceil(days / 30));
+  return { leftMinor, months, perMonthMinor: Math.ceil(leftMinor / months) };
+}
+
+export function applyDebtPayment(state, debtId, amountMinor, date = todayISO(), note = "") {
+  const debt = state.debts.find((d) => d.id === debtId);
+  if (!debt || amountMinor <= 0) return null;
+  const paid = Math.min(amountMinor, debt.balanceMinor);
+  if (paid <= 0) return null;
+  debt.balanceMinor -= paid;
+  if (paid >= Math.min(debt.minimumMinor || 0, paid)) debt.minimumPaid = true;
+  state.account.balanceMinor -= paid;
+  const tx = { id: uid(), type: "debt", amountMinor: paid, categoryId: "other", date,
+    note: note || `Debt payment: ${debt.name}`, debtId };
+  state.transactions.unshift(tx);
+  return tx;
+}
+
+// One entry point for the Track dialog: spending / debt / savings / income.
+export function trackEntry(state, { type, amountMinor, targetId = "", date = todayISO(), note = "", recurring = false, advancePayday = false }) {
+  if (!amountMinor || amountMinor <= 0) return null;
+  let tx = null;
+  if (type === "spending") {
+    tx = applyExpense(state, { amountMinor, categoryId: targetId || "other", date, note });
+    if (recurring) {
+      const cat = state.categories.find((c) => c.id === targetId);
+      state.bills.push({ id: uid(), name: note || cat?.name || "Recurring spend", amountMinor,
+        dueDate: nextOccurrence(date, "monthly"), paid: false, paidAt: null, repeat: "monthly" });
+    }
+  } else if (type === "debt") {
+    tx = applyDebtPayment(state, targetId, amountMinor, date, note);
+  } else if (type === "savings") {
+    tx = transferToSavings(state, targetId, amountMinor, date);
+    if (tx && note) tx.note = note;
+  } else if (type === "income") {
+    tx = applyIncome(state, { amountMinor, date, note: note || "Income", advancePayday });
+    if (tx && targetId) tx.sourceId = targetId;
+    if (recurring && !targetId) {
+      state.incomeSources.push({ id: uid(), name: note || "Income", expectedMinor: amountMinor, repeat: "monthly" });
+    }
+  }
+  if (tx && recurring && (type === "debt" || type === "savings")) {
+    state.calendarEvents.push({ id: uid(),
+      title: type === "debt" ? "Debt payment day" : "Savings move day", type, amountMinor,
+      date: nextOccurrence(date, "monthly"), repeat: "monthly", done: false, applied: false, note: "",
+      ...(type === "debt" ? { debtId: targetId } : { goalId: targetId }) });
+  }
+  return tx;
+}
+
+// Calendar planning entries. Marking done applies the money once; unmarking reverses it.
+export function setCalendarEventDone(state, eventId, done) {
+  const ev = state.calendarEvents.find((e) => e.id === eventId);
+  if (!ev) return null;
+  if (done && !ev.applied && ev.amountMinor > 0) {
+    if (ev.type === "income") {
+      state.account.balanceMinor += ev.amountMinor;
+      state.transactions.unshift({ id: uid(), type: "income", amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title });
+    } else if (ev.type === "savings" && ev.goalId) {
+      transferToSavings(state, ev.goalId, ev.amountMinor, ev.date);
+    } else if (ev.type === "debt" && ev.debtId) {
+      applyDebtPayment(state, ev.debtId, ev.amountMinor, ev.date, ev.title);
+    } else {
+      state.account.balanceMinor -= ev.amountMinor;
+      state.transactions.unshift({ id: uid(), type: ev.type === "bill" ? "bill" : "spent",
+        amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title });
+    }
+    ev.applied = true;
+    const next = nextOccurrence(ev.date, ev.repeat);
+    if (next) state.calendarEvents.push({ ...ev, id: uid(), date: next, done: false, applied: false });
+  }
+  if (!done && ev.applied) {
+    // Reverse the balance effect only; history entry can be deleted in History.
+    if (ev.type === "income") state.account.balanceMinor -= ev.amountMinor;
+    else state.account.balanceMinor += ev.amountMinor;
+    if (ev.type === "savings" && ev.goalId) {
+      const g = state.goals.find((x) => x.id === ev.goalId);
+      if (g) g.savedMinor = Math.max(0, g.savedMinor - ev.amountMinor);
+    }
+    if (ev.type === "debt" && ev.debtId) {
+      const d = state.debts.find((x) => x.id === ev.debtId);
+      if (d) d.balanceMinor += ev.amountMinor;
+    }
+    ev.applied = false;
+  }
+  ev.done = done;
+  return ev;
+}
+
+export function deleteCalendarEvent(state, eventId) {
+  const ev = state.calendarEvents.find((e) => e.id === eventId);
+  if (!ev) return null;
+  if (ev.applied) setCalendarEventDone(state, eventId, false);
+  state.calendarEvents = state.calendarEvents.filter((e) => e.id !== eventId);
+  return ev;
+}
+
+export function calendarItemsForDate(state, date) {
+  const items = [];
+  for (const b of state.bills) if (b.dueDate === date)
+    items.push({ kind: "bill", id: b.id, title: b.name, amountMinor: b.amountMinor, date, done: b.paid, source: "bill" });
+  for (const d of state.debts) if (d.dueDate === date && d.balanceMinor > 0)
+    items.push({ kind: "debt", id: d.id, title: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date, done: d.minimumPaid, source: "debt" });
+  for (const ev of state.calendarEvents) if (ev.date === date)
+    items.push({ kind: ev.type, id: ev.id, title: ev.title, amountMinor: ev.amountMinor, date, done: ev.done, source: "event" });
+  if (state.account.nextPayday === date)
+    items.push({ kind: "income", id: "payday", title: "Payday", amountMinor: state.account.payAmountMinor || 0, date, done: false, source: "payday" });
+  return items;
+}
+
+export function upcomingCalendarItems(state, today = todayISO(), horizonDays = 30) {
+  const end = addDaysISO(today, horizonDays);
+  const items = [];
+  const seen = new Set();
+  for (let i = 0; i <= horizonDays; i++) {
+    const date = addDaysISO(today, i);
+    for (const item of calendarItemsForDate(state, date)) {
+      const key = `${item.source}:${item.id}:${item.date}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (item.date <= end) items.push(item);
+    }
+  }
+  return items.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Snapshot a year, then clear that year's monthly figures.
+// Savings funds, debts and life goals are kept.
+export function archiveYear(state, year) {
+  const months = yearlyReview(state, year);
+  const summary = {
+    year: Number(year), archivedAt: new Date().toISOString(),
+    incomeMinor: months.reduce((a, m) => a + m.incomeMinor, 0),
+    spentMinor: months.reduce((a, m) => a + m.spentMinor + m.billsMinor, 0),
+    savedMinor: months.reduce((a, m) => a + m.savedMinor, 0),
+    debtPaidMinor: months.reduce((a, m) => a + m.debtMinor, 0),
+    months: months.map((m) => ({ month: m.month, incomeMinor: m.incomeMinor, outMinor: m.outMinor, netMinor: m.netMinor })),
+  };
+  state.yearArchives = (state.yearArchives || []).filter((a) => a.year !== summary.year);
+  state.yearArchives.push(summary);
+  state.transactions = state.transactions.filter((t) => !t.date.startsWith(String(year)));
+  state.monthSnapshots = state.monthSnapshots.filter((m) => !m.month.startsWith(String(year)));
+  for (const key of Object.keys(state.monthNotes || {})) {
+    if (key.startsWith(String(year))) delete state.monthNotes[key];
+  }
+  state.bills = state.bills.filter((b) => !(b.paid && b.dueDate.startsWith(String(year))));
+  return summary;
+}
+
+export function transactionStats(transactions) {
+  const count = transactions.length;
+  const totalMinor = transactions.reduce((a, t) => a + t.amountMinor, 0);
+  return { count, totalMinor, averageMinor: count ? Math.round(totalMinor / count) : 0 };
+}
+
+/* ---------- v4: demo change limit + per-customer spaces ---------- */
+// Demo mode gives this many free changes, then editing pauses (viewing still works).
+export const DEMO_CHANGE_LIMIT = 15;
+
+export function parseDemoUsed(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(DEMO_CHANGE_LIMIT, Math.floor(n));
+}
+export function demoChangesLeft(used) {
+  return Math.max(0, DEMO_CHANGE_LIMIT - parseDemoUsed(used));
+}
+export function canDemoChange(used) {
+  return demoChangesLeft(used) > 0;
+}
+export function nextDemoUsed(used) {
+  return Math.min(DEMO_CHANGE_LIMIT, parseDemoUsed(used) + 1);
+}
+
+// A space id names one customer's isolated storage on a device.
+// Lowercase letters, numbers and hyphens only, 3-64 characters.
+export function sanitizeSpaceId(raw) {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{2,63}$/.test(id) ? id : null;
+}
+
+// Storage names for a space. Different spaces never share a database or keys,
+// so one customer's entries can never appear in another customer's space.
+export function storageNames(spaceId) {
+  const id = sanitizeSpaceId(spaceId);
+  if (!id) return { spaceId: null, dbName: "payclear-db", keyPrefix: "payclear:" };
+  return { spaceId: id, dbName: `payclear-db-${id}`, keyPrefix: `payclear:${id}:` };
+}
+
+// Build a space id from random bytes (the app passes crypto.getRandomValues output).
+export function makeSpaceId(bytes) {
+  const list = Array.from(bytes || []).slice(0, 12);
+  if (list.length < 8) return null;
+  return "pc-" + list.map((b) => (b & 0xff).toString(16).padStart(2, "0")).join("");
+}
+
+// Personal / demo links, built from the current page address.
+export function linkWithParams(baseUrl, params) {
+  const base = String(baseUrl || "").split(/[?#]/)[0];
+  const query = Object.entries(params || {})
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join("&");
+  return query ? `${base}?${query}` : base;
+}
+export function personalLink(baseUrl, spaceId) {
+  const id = sanitizeSpaceId(spaceId);
+  return id ? linkWithParams(baseUrl, { space: id }) : linkWithParams(baseUrl, {});
+}
+export function demoLink(baseUrl) {
+  return linkWithParams(baseUrl, { demo: "1" });
 }
