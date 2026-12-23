@@ -85,7 +85,7 @@ stays on the device. Two tiny serverless functions (`api/auth.js`,
   a print-friendly summary, erase-everything with confirmation, and
   **yearly archive** (snapshot the year, reset monthly figures, keep
   savings/debt/goals).
-- Settings: currency, five preset colour themes plus a custom accent and a
+- Settings: currency, six preset colour themes (incl. Soft pink) plus a custom accent and a
   night-mode toggle (all apply instantly), light/dark/system, pay
   frequency, irregular income mode, celebrations, rollover, Etsy link.
 - Install help, offline indicator, update-available notice, and desktop

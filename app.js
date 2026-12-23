@@ -330,6 +330,7 @@ const SECTION_VIEW = {
   "demo-card": "space", "share-card": "space", "account-card": "space", "about-card": "about",
 };
 let currentView = "today";
+const collapsedSideGroups = new Set(); // sidebar groups the user folded away
 function pageLabel(view) {
   for (const g of Object.values(GROUPS)) {
     const page = g.pages.find(([id]) => id === view);
@@ -340,6 +341,8 @@ function pageLabel(view) {
 function setView(view) {
   if (!VIEWS[view]) view = "today";
   currentView = view;
+  // The group containing the current page always starts open.
+  collapsedSideGroups.delete(VIEWS[view].tab);
   currentTab = VIEWS[view].tab;
   const first = (VIEWS[view].sections || [])[0];
   if (first) { openFolds.add(first); closedFolds.delete(first); }
@@ -373,6 +376,12 @@ function applyView() {
         : false;
     });
   }
+  document.querySelectorAll("[data-side-group]").forEach((box) => {
+    box.hidden = collapsedSideGroups.has(box.dataset.sideGroup);
+  });
+  document.querySelectorAll('[data-action="toggle-side-group"]').forEach((btn) => {
+    btn.setAttribute("aria-expanded", String(!collapsedSideGroups.has(btn.dataset.value)));
+  });
   document.querySelectorAll("[data-view]").forEach((btn) => {
     const active = btn.dataset.view === currentView ||
       (btn.classList.contains("tab-btn") && VIEWS[btn.dataset.view]?.tab === currentTab);
@@ -2185,7 +2194,12 @@ document.addEventListener("click", async (e) => {
   if (!el) return;
   const { action, id, value } = el.dataset;
 
-  if (action === "open-onboarding") openOnboarding();
+  if (action === "toggle-side-group") {
+    if (collapsedSideGroups.has(value)) collapsedSideGroups.delete(value);
+    else collapsedSideGroups.add(value);
+    applyView();
+  }
+  else if (action === "open-onboarding") openOnboarding();
   else if (action === "generate-recovery-code") {
     const pw = document.getElementById("recovery-password")?.value || "";
     if (!isValidPassword(pw)) { showToast("Type your current password first, then tap again.", false); return; }

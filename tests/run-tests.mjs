@@ -264,7 +264,7 @@ check("v2: demo still matches acceptance safe number", () => {
 check("v3: currencies and themes are complete", () => {
   assert.ok(CURRENCIES.length >= 30);
   assert.ok(CURRENCIES.every((c) => c.code && c.symbol && c.name));
-  assert.equal(Object.keys(COLOR_THEMES).length, 5);
+  assert.equal(Object.keys(COLOR_THEMES).length, 6); // incl. Soft pink
   for (const th of Object.values(COLOR_THEMES)) assert.ok(th.vars["--accent"] && th.vars["--bg"]);
 });
 

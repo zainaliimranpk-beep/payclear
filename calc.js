@@ -300,7 +300,7 @@ export function payBill(state, billId, today = todayISO()) {
   bill.paidAt = today;
   state.account.balanceMinor -= bill.amountMinor;
   state.transactions.unshift({
-    id: uid(), type: "bill", amountMinor: bill.amountMinor, categoryId: "home", date: today, note: bill.name,
+    id: uid(), type: "bill", amountMinor: bill.amountMinor, categoryId: "home", date: today, note: bill.name, billId: bill.id,
   });
   // Recurring bills roll forward as a fresh unpaid copy.
   const next = nextOccurrence(bill.dueDate, bill.repeat);
@@ -448,9 +448,13 @@ export function nextOccurrence(iso, repeat) {
   if (repeat === "weekly") return addDaysISO(iso, 7);
   if (repeat === "biweekly") return addDaysISO(iso, 14);
   const d = new Date(`${iso}T12:00:00`);
-  if (repeat === "monthly") d.setMonth(d.getMonth() + 1);
-  else if (repeat === "yearly") d.setFullYear(d.getFullYear() + 1);
+  const day = d.getDate();
+  if (repeat === "monthly") d.setMonth(d.getMonth() + 1, 1);
+  else if (repeat === "yearly") d.setFullYear(d.getFullYear() + 1, d.getMonth(), 1);
   else return null;
+  // Clamp to the target month's last day (Jan 31 -> Feb 28, not Mar 3).
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
   return todayISO(d);
 }
 
@@ -514,6 +518,20 @@ export function deleteTransaction(state, txId) {
     const debt = state.debts.find((d) => d.id === tx.debtId);
     if (debt) debt.balanceMinor += tx.amountMinor;
   }
+  if (tx.type === "bill") {
+    // Deleting a bill payment un-pays the bill, so it counts again.
+    const bill = (tx.billId && state.bills.find((b) => b.id === tx.billId)) ||
+      state.bills.find((b) => b.paid && b.name === tx.note && b.amountMinor === tx.amountMinor);
+    if (bill && bill.paid) {
+      bill.paid = false; bill.paidAt = null;
+      const next = nextOccurrence(bill.dueDate, bill.repeat);
+      if (next) {
+        const rolled = state.bills.findIndex((b) => !b.paid && b.name === bill.name &&
+          b.amountMinor === bill.amountMinor && b.dueDate === next && b.id !== bill.id);
+        if (rolled >= 0) state.bills.splice(rolled, 1);
+      }
+    }
+  }
   return tx;
 }
 
@@ -522,7 +540,12 @@ export function editTransaction(state, txId, { amountMinor, categoryId, date, no
   if (!tx || amountMinor <= 0) return null;
   const delta = amountMinor - tx.amountMinor;
   if (tx.type === "income") state.account.balanceMinor += delta;
-  else if (tx.type !== "untracked") state.account.balanceMinor -= delta;
+  else if (tx.type === "untracked") {
+    const sign = (tx.signedMinor || 0) < 0 ? -1 : 1;
+    state.account.balanceMinor += sign * delta;
+    tx.signedMinor = sign * amountMinor;
+  }
+  else state.account.balanceMinor -= delta;
   if (tx.type === "savings" && tx.goalId) {
     const goal = state.goals.find((g) => g.id === tx.goalId);
     if (goal) goal.savedMinor = Math.max(0, goal.savedMinor + delta);
@@ -731,7 +754,7 @@ export const CURRENCIES = [
   ["TRY","₺","Turkish lira"],["BRL","R$","Brazilian real"],["MXN","$","Mexican peso"],["EGP","E£","Egyptian pound"],
 ].map(([code, symbol, name]) => ({ code, symbol, name }));
 
-// Five original cozy palettes. Each sets the CSS custom properties the UI uses,
+// Six original cozy palettes. Each sets the CSS custom properties the UI uses,
 // in light (vars) and dark (darkVars), so switching shows in both modes.
 export const COLOR_THEMES = {
   garden: { label: "Garden cream", vars: { "--bg":"#f7f0e3","--bg-soft":"#f1e6d2","--surface":"#fffaf1","--surface-2":"#fdf3e0","--ink":"#22362b","--muted":"#52665a","--accent":"#2f6b4f","--accent-soft":"#dcecdf","--peach":"#f4cf9f","--border":"#ddcfb4" } , darkVars: { "--bg":"#16211b","--bg-soft":"#1b2a21","--surface":"#213129","--surface-2":"#273a30","--ink":"#f4ecd9","--muted":"#c3cdbd","--accent":"#8fd0ae","--accent-ink":"#10231a","--accent-soft":"#2c4638","--peach":"#e8b87d","--border":"#3a4f42" } },
@@ -739,6 +762,7 @@ export const COLOR_THEMES = {
   lilac: { label: "Soft lilac", vars: { "--bg":"#f3eff8","--bg-soft":"#e6ddf2","--surface":"#fcfaff","--surface-2":"#efe8f8","--ink":"#2e2742","--muted":"#5f5675","--accent":"#6b4f9e","--accent-soft":"#e2d7f2","--peach":"#e8c8e0","--border":"#d5c8e8" } , darkVars: { "--bg":"#1d1929","--bg-soft":"#262038","--surface":"#2a2438","--surface-2":"#332b47","--ink":"#efe9fa","--muted":"#c6bce0","--accent":"#c4aef0","--accent-ink":"#241a3d","--accent-soft":"#3b3157","--peach":"#e0b8dd","--border":"#463c63" } },
   seaside: { label: "Quiet seaside", vars: { "--bg":"#edf4f4","--bg-soft":"#d9e9e9","--surface":"#f8fcfc","--surface-2":"#e6f1f1","--ink":"#1e3336","--muted":"#4d666a","--accent":"#2e6b7a","--accent-soft":"#d2e6e6","--peach":"#f0d3a3","--border":"#bfd9d9" } , darkVars: { "--bg":"#122226","--bg-soft":"#183035","--surface":"#1c3034","--surface-2":"#234046","--ink":"#e4f2f2","--muted":"#b3cccc","--accent":"#8fd0d8","--accent-ink":"#0e2a2e","--accent-soft":"#27484e","--peach":"#e8c48d","--border":"#33555c" } },
   rose: { label: "Rose paper", vars: { "--bg":"#faf0f1","--bg-soft":"#f3dde0","--surface":"#fffafa","--surface-2":"#f9e8ea","--ink":"#3d2429","--muted":"#77555e","--accent":"#9e4a5c","--accent-soft":"#f2d7dc","--peach":"#f2c9a3","--border":"#e8c8ce" } , darkVars: { "--bg":"#26181c","--bg-soft":"#302024","--surface":"#352127","--surface-2":"#402931","--ink":"#f9e8ea","--muted":"#dcbcc2","--accent":"#f0a8b8","--accent-ink":"#38161f","--accent-soft":"#4d2f38","--peach":"#eec39a","--border":"#563a42" } },
+  pink: { label: "Soft pink", vars: { "--bg":"#fdf0f6","--bg-soft":"#f9dce9","--surface":"#fffafd","--surface-2":"#fde8f1","--ink":"#3d1f2e","--muted":"#7d5266","--accent":"#b83a72","--accent-soft":"#f7cfe0","--peach":"#f6c6a5","--border":"#efc3d6" } , darkVars: { "--bg":"#28141f","--bg-soft":"#331b29","--surface":"#38202e","--surface-2":"#422637","--ink":"#fdeaf2","--muted":"#e3b7cb","--accent":"#f49ac1","--accent-ink":"#3d1024","--accent-soft":"#522c40","--peach":"#f0bd96","--border":"#5c3749" } },
 };
 
 export function monthPrefixOf(iso) { return String(iso).slice(0, 7); }
@@ -834,7 +858,7 @@ export function applyDebtPayment(state, debtId, amountMinor, date = todayISO(), 
   const paid = Math.min(amountMinor, debt.balanceMinor);
   if (paid <= 0) return null;
   debt.balanceMinor -= paid;
-  if (paid >= Math.min(debt.minimumMinor || 0, paid)) debt.minimumPaid = true;
+  if (paid >= (debt.minimumMinor || 0) || debt.balanceMinor === 0) debt.minimumPaid = true;
   state.account.balanceMinor -= paid;
   const tx = { id: uid(), type: "debt", amountMinor: paid, categoryId: "other", date,
     note: note || `Debt payment: ${debt.name}`, debtId };
@@ -906,11 +930,14 @@ export function setCalendarEventDone(state, eventId, done) {
     else state.account.balanceMinor += ev.amountMinor;
     if (ev.type === "savings" && ev.goalId) {
       const g = state.goals.find((x) => x.id === ev.goalId);
-      if (g) g.savedMinor = Math.max(0, g.savedMinor - ev.amountMinor);
+      if (g) {
+        g.savedMinor = Math.max(0, g.savedMinor - ev.amountMinor);
+        g.plannedMovedMinor = Math.max(0, (g.plannedMovedMinor || 0) - ev.amountMinor);
+      }
     }
     if (ev.type === "debt" && ev.debtId) {
       const d = state.debts.find((x) => x.id === ev.debtId);
-      if (d) d.balanceMinor += ev.amountMinor;
+      if (d) { d.balanceMinor += ev.amountMinor; d.minimumPaid = false; }
     }
     ev.applied = false;
   }
@@ -1135,7 +1162,10 @@ export function debtSummary(state) {
 
 function addMonthsISO(iso, months) {
   const d = new Date(`${iso}T12:00:00`);
-  d.setMonth(d.getMonth() + months);
+  const day = d.getDate();
+  d.setMonth(d.getMonth() + months, 1);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
   return todayISO(d);
 }
 
@@ -1179,7 +1209,7 @@ export function calendarMonthTotals(state, monthPrefix) {
 // Yearly highlights: year-to-date saved/debt and the best month by net.
 export function yearlyHighlights(state, year) {
   const months = yearlyReview(state, year);
-  const active = months.filter((m) => m.incomeMinor || m.outMinor);
+  const active = months.filter((m) => m.incomeMinor || m.outMinor || m.untrackedMinor);
   const best = active.length ? active.reduce((a, m) => (m.netMinor > a.netMinor ? m : a)) : null;
   return {
     savedMinor: months.reduce((a, m) => a + m.savedMinor, 0),

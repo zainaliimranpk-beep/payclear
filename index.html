@@ -24,23 +24,29 @@
         aria-label="Add an entry: spending, income, bill, savings, or debt payment">+ Add</button>
       <nav class="sidebar-nav" aria-label="Main">
         <button type="button" class="tab-btn side-btn is-active" data-view="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
-        <p class="side-group">Plan</p>
+        <button type="button" class="side-group" data-action="toggle-side-group" data-value="plan" aria-expanded="true" aria-controls="side-items-plan">Plan <span class="side-chevron" aria-hidden="true">▾</span></button>
+        <div class="side-group-items" id="side-items-plan" data-side-group="plan">
         <button type="button" class="side-page" data-view="month">Month</button>
         <button type="button" class="side-page" data-view="envelopes">Envelopes</button>
         <button type="button" class="side-page" data-view="calendar">Calendar</button>
         <button type="button" class="side-page" data-view="bills">Bills</button>
-        <p class="side-group">Goals</p>
+        </div>
+        <button type="button" class="side-group" data-action="toggle-side-group" data-value="goals" aria-expanded="true" aria-controls="side-items-goals">Goals <span class="side-chevron" aria-hidden="true">▾</span></button>
+        <div class="side-group-items" id="side-items-goals" data-side-group="goals">
         <button type="button" class="side-page" data-view="savings">Savings</button>
         <button type="button" class="side-page" data-view="debt">Debt</button>
         <button type="button" class="side-page" data-view="everyday">Everyday goals</button>
         <button type="button" class="side-page" data-view="pause">Pause list</button>
-        <p class="side-group">More</p>
+        </div>
+        <button type="button" class="side-group" data-action="toggle-side-group" data-value="more" aria-expanded="true" aria-controls="side-items-more">More <span class="side-chevron" aria-hidden="true">▾</span></button>
+        <div class="side-group-items" id="side-items-more" data-side-group="more">
         <button type="button" class="side-page" data-view="setup">Guided setup</button>
         <button type="button" class="side-page" data-view="history">History</button>
         <button type="button" class="side-page" data-view="yearly">Yearly review</button>
         <button type="button" class="side-page" data-view="settings">Appearance &amp; settings</button>
         <button type="button" class="side-page" data-view="space">Share access &amp; backup</button>
         <button type="button" class="side-page" data-view="about">About &amp; help</button>
+        </div>
       </nav>
       <div class="sidebar-appearance" id="sidebar-appearance"></div>
       <p class="sidebar-note">Your numbers stay on this device.<br>Only login details are stored online.</p>
