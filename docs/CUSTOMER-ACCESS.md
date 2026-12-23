@@ -39,44 +39,65 @@ app delivers.
 Any user can give any other person — partner, family, friend — access to
 see and analyse their budget, **without sharing bank details** (PayClear
 has no bank connection, so there are no bank details to share).
-**More > Share access & backup > Share access > Create my share link.**
+**More > Share access & backup > Share access.** Two link types:
+
+- **Short link** — `https://YOUR-SITE/?s=AbCd1234`, easy to send in any
+  messaging app. The snapshot is stored on the site's server (Vercel KV /
+  Upstash Redis, via the `api/share.js` function) for **30 days**, then
+  deleted automatically. Anyone with the link can view it until it
+  expires; an expired link shows a kind "ask for a fresh link" message.
+- **Private long link** — the snapshot rides in the part of the URL after
+  `#` (about **6,100 characters** for a demo-sized budget). That part is
+  never sent to a server, so nothing is stored anywhere. The app warns
+  past 8,000 characters (very large history) because some messaging apps
+  may cut it off; then sending the **backup file** instead is safer.
 
 How it works, honestly:
 
-- The link carries a **compressed snapshot** of the budget in the part of
-  the URL after `#`. That part is never sent to a server; there is still
-  no account and no shared database.
-- The recipient opens the link and chooses **View it** — the snapshot
+- The recipient opens either link and chooses **View it** — the snapshot
   loads into its own separate space on their device, so their own numbers
   are never overwritten — or **Copy into my PayClear** (with a warning
-  that it replaces that space), or **Dismiss**.
+  that it replaces that space), or **Dismiss**. A damaged or truncated
+  link shows a kind error and changes nothing (a checksum catches it).
 - In the shared space they can browse every page. Edits there stay on
   their device only; they do not go back to the sender.
 - **It is a snapshot, not live sync.** When the sender's budget changes,
   they send a fresh link. Truly live shared access (both people editing
-  the same budget in real time) would need a server with accounts, which
-  PayClear deliberately does not have — do not promise it in a listing.
-- **Anyone with the link can view the budget numbers in it.** It contains
-  budget numbers only (no bank details, no passwords; sensitive-looking
-  fields are stripped before encoding), but treat it like a key and only
-  send it to someone trusted.
-- A demo-sized budget (80+ history entries) makes a link of about
-  **6,100 characters**. The app warns when a link passes 8,000 characters
-  (very large history) because some messaging apps may cut it off; then
-  sending the **backup file** instead is safer. A damaged or truncated
-  link shows a kind error and changes nothing on the recipient's device
-  (a checksum catches it).
+  the same budget in real time) would need accounts, which PayClear
+  deliberately does not have — do not promise it in a listing.
+- **Anyone with the link can view the budget numbers in it.** Budget
+  numbers only (no bank details, no passwords; sensitive-looking fields
+  are stripped before encoding), but treat it like a key and only send
+  it to someone trusted. With a short link, also say plainly: the
+  snapshot sits on the server for 30 days.
 - There is also a **short text summary** (safe to spend, per day, coming
   bills, savings/debt totals) to copy into messaging apps.
-- Offline file copy: a share link only opens where the PayClear page
-  itself can be reached. From the offline file, send the backup file or
-  the summary instead; the app says so.
+- Offline file copy: short links need the online site, so the offline
+  copy offers the private long link / backup file / summary instead.
+  The app says so.
+
+### One-time setup for short links (seller, Vercel dashboard)
+
+1. Open the **payclear** project in Vercel.
+2. **Storage > Create Database > KV** (Upstash Redis), or create an
+   Upstash Redis database at upstash.com.
+3. **Connect** it to the payclear project. Vercel sets the environment
+   variables automatically: `KV_REST_API_URL` + `KV_REST_API_TOKEN`
+   (Upstash directly: `UPSTASH_REDIS_REST_URL` +
+   `UPSTASH_REDIS_REST_TOKEN`).
+4. **Redeploy** (Deployments > ⋯ > Redeploy, or push a commit).
+
+Before this setup, "Create short link" falls back to the private long
+link with a plain note — customers never see an error page. After setup,
+short links work immediately; no code change needed.
 
 ## Why customers cannot see each other
 
-There is **no shared server and no shared database at all**. PayClear stores
+There is **no shared database of customer entries**. PayClear stores
 entries in the customer's own browser (IndexedDB, with a localStorage
-fallback) on their own device. Nothing is uploaded. On top of that, each
+fallback) on their own device. Nothing is uploaded — the single
+exception is a short share link a customer creates on purpose, which
+stores that one snapshot on the server for 30 days (see above). On top of that, each
 personal link (`?space=…`) uses its own separate database and storage keys
 on that device, so even two people sharing one computer, each with their
 own link, have fully isolated spaces. One customer entering a bill can

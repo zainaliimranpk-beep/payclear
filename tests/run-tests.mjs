@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  decodeShare, encodeShare, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, storageNames, shiftMonth, todayISO,
+  decodeShare, encodeShare, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -645,6 +645,103 @@ check("share: summary text has safe/per-day/bills/totals, no bank details", () =
   assert.ok(text.includes("Savings:"));
   assert.ok(text.includes("Debt:"));
   assert.ok(text.includes("no bank details"));
+});
+
+check("short share: id validation and link building", () => {
+  assert.equal(isValidShortShareId("AbCd1234"), true);
+  assert.equal(isValidShortShareId("short"), false);
+  assert.equal(isValidShortShareId("AbCd12345"), false);
+  assert.equal(isValidShortShareId("AbCd-234"), false);
+  assert.equal(isValidShortShareId(""), false);
+  assert.equal(isValidShortShareId(null), false);
+  assert.equal(shortShareLink("https://payclear-phi.vercel.app/?demo=1#x", "AbCd1234"),
+    "https://payclear-phi.vercel.app/?s=AbCd1234");
+  assert.equal(shortShareLink("https://example.com/", "bad"), "");
+});
+
+check("short share: payload validation matches encodeShare output", () => {
+  assert.equal(isValidSharePayload(encodeShare(demoState())), true);
+  assert.equal(isValidSharePayload("hello"), false);
+  assert.equal(isValidSharePayload("1.abc.123"), false);
+  assert.equal(isValidSharePayload("2.abc.0123abcd"), false);
+  assert.equal(isValidSharePayload(""), false);
+  assert.equal(isValidSharePayload(null), false);
+  assert.equal(isValidSharePayload("1." + "a".repeat(200001) + ".0123abcd"), false);
+});
+
+// Backend function (api/share.js) with a fake KV REST endpoint.
+import { createRequire } from "node:module";
+const shareHandler = createRequire(import.meta.url)("../api/share.js");
+
+function fakeRes() {
+  return {
+    statusCode: null, headers: {}, body: null,
+    setHeader(k, v) { this.headers[k] = v; },
+    end(text) { this.body = JSON.parse(text); },
+  };
+}
+async function asyncCheck(name, fn) {
+  try { await fn(); passed++; console.log(`PASS  ${name}`); }
+  catch (e) { console.error(`FAIL  ${name}\n      ${e.message}`); process.exitCode = 1; }
+}
+
+await asyncCheck("api/share: 501 when storage not configured", async () => {
+  delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  const res = fakeRes();
+  await shareHandler({ method: "POST", body: { data: encodeShare(demoState()) } }, res);
+  assert.equal(res.statusCode, 501);
+  assert.equal(res.body.error, "storage_not_configured");
+});
+
+await asyncCheck("api/share: POST stores, GET returns, expiry set, bad input rejected", async () => {
+  process.env.KV_REST_API_URL = "https://kv.example";
+  process.env.KV_REST_API_TOKEN = "test-token";
+  const store = new Map(); const commands = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    assert.equal(opts.headers.Authorization, "Bearer test-token");
+    const cmd = JSON.parse(opts.body); commands.push(cmd);
+    let result = null;
+    if (cmd[0] === "SET") {
+      if (!(cmd.includes("NX") && store.has(cmd[1]))) { store.set(cmd[1], cmd[2]); result = "OK"; }
+    } else if (cmd[0] === "GET") result = store.get(cmd[1]) ?? null;
+    return { ok: true, status: 200, json: async () => ({ result }) };
+  };
+  try {
+    const payload = encodeShare(demoState());
+    let res = fakeRes();
+    await shareHandler({ method: "POST", body: { data: payload } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(isValidShortShareId(res.body.id), true);
+    assert.equal(res.body.expiresInDays, 30);
+    assert.ok(commands[0].includes("EX") && commands[0].includes(30 * 24 * 60 * 60));
+
+    const id = [...store.keys()][0].replace("payclear:share:", "");
+    res = fakeRes();
+    await shareHandler({ method: "GET", url: `/api/share?id=${id}` }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(decodeShare(res.body.data).state.settings.name, "Alex");
+
+    res = fakeRes();
+    await shareHandler({ method: "GET", url: "/api/share?id=ZZZZ9999" }, res);
+    assert.equal(res.statusCode, 404);
+    res = fakeRes();
+    await shareHandler({ method: "GET", url: "/api/share?id=bad!" }, res);
+    assert.equal(res.statusCode, 400);
+    res = fakeRes();
+    await shareHandler({ method: "POST", body: { data: "not-a-payload" } }, res);
+    assert.equal(res.statusCode, 400);
+    res = fakeRes();
+    await shareHandler({ method: "POST", body: { data: "1." + "a".repeat(200001) + ".0123abcd" } }, res);
+    assert.equal(res.statusCode, 413);
+    res = fakeRes();
+    await shareHandler({ method: "DELETE", url: "/api/share" }, res);
+    assert.equal(res.statusCode, 405);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  }
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

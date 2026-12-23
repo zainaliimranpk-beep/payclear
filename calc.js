@@ -1331,6 +1331,25 @@ export function shareLink(baseUrl, state, sharedOn = todayISO()) {
   return `${base}#share=${encodeShare(state, sharedOn)}`;
 }
 
+/* ---------- short share links (optional backend) ----------
+   With the Vercel function in api/share.js + a KV store connected, the
+   snapshot is stored server-side for 30 days under a short random id and
+   the link is just ?s=<id>. Without that setup the app falls back to the
+   private long link above, which never leaves the device. */
+export const SHORT_SHARE_ID_PATTERN = /^[A-Za-z0-9]{8}$/;
+export function isValidShortShareId(id) {
+  return typeof id === "string" && SHORT_SHARE_ID_PATTERN.test(id);
+}
+export function isValidSharePayload(data) {
+  return typeof data === "string" && data.length <= 200000
+    && /^1\.[A-Za-z0-9_-]+\.[0-9a-f]{8}$/.test(data);
+}
+export function shortShareLink(baseUrl, id) {
+  if (!isValidShortShareId(id)) return "";
+  const base = String(baseUrl || "").split(/[?#]/)[0];
+  return `${base}?s=${id}`;
+}
+
 // Plain-text summary for messaging apps. Read-only; no link, no bank details.
 export function shareSummaryText(state, today = todayISO()) {
   const cur = state.settings.currency;

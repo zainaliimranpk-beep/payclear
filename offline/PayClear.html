@@ -2058,6 +2058,25 @@ function shareLink(baseUrl, state, sharedOn = todayISO()) {
   return `${base}#share=${encodeShare(state, sharedOn)}`;
 }
 
+/* ---------- short share links (optional backend) ----------
+   With the Vercel function in api/share.js + a KV store connected, the
+   snapshot is stored server-side for 30 days under a short random id and
+   the link is just ?s=<id>. Without that setup the app falls back to the
+   private long link above, which never leaves the device. */
+const SHORT_SHARE_ID_PATTERN = /^[A-Za-z0-9]{8}$/;
+function isValidShortShareId(id) {
+  return typeof id === "string" && SHORT_SHARE_ID_PATTERN.test(id);
+}
+function isValidSharePayload(data) {
+  return typeof data === "string" && data.length <= 200000
+    && /^1\.[A-Za-z0-9_-]+\.[0-9a-f]{8}$/.test(data);
+}
+function shortShareLink(baseUrl, id) {
+  if (!isValidShortShareId(id)) return "";
+  const base = String(baseUrl || "").split(/[?#]/)[0];
+  return `${base}?s=${id}`;
+}
+
 // Plain-text summary for messaging apps. Read-only; no link, no bank details.
 function shareSummaryText(state, today = todayISO()) {
   const cur = state.settings.currency;
@@ -2166,7 +2185,9 @@ let historyMonth = "all";
 let expandedCategory = null;
 let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
 let pendingShare = null; // decoded #share= snapshot waiting for the recipient's choice
-let shareLinkValue = ""; // generated share link (view-only, free in demo)
+let shareLinkValue = ""; // generated private long link (view-only, free in demo)
+let shortShareLinkValue = ""; // generated short link via /api/share, if configured
+let shareNote = ""; // plain note when short link fell back to the long link
 const IS_SHARED_SPACE = Boolean(SPACE_ID && SPACE_ID.startsWith("shared-"));
 
 const $ = (sel) => document.querySelector(sel);
@@ -3922,10 +3943,23 @@ function renderMore() {
       The other person opens it and can browse and analyse every page in their own separate space —
       your numbers and theirs never mix. It is <strong>not live</strong>: when your budget changes,
       send a fresh link. Anyone who has the link can view it, so only send it to someone you trust.</p>
+      <p class="hint"><strong>Short link</strong> is easy to send: the snapshot is stored on this
+      site's server for <strong>30 days</strong>, then deleted. Budget numbers only, no bank details.
+      <strong>Private long link</strong> is very long, but it never leaves your device — nothing is
+      stored on any server.</p>
       <div class="stack">
-        <button type="button" class="btn btn-block" data-action="generate-share-link">Create my share link</button>
+        <button type="button" class="btn btn-block" data-action="generate-short-share-link">Create short link</button>
+        <button type="button" class="btn btn-soft btn-block" data-action="generate-share-link">Create private long link</button>
+        ${shareNote ? `<p class="hint">${esc(shareNote)}</p>` : ""}
+        ${shortShareLinkValue ? `
+        <label class="field" for="short-share-link-input">Your short link (works for 30 days)</label>
+        <input id="short-share-link-input" type="text" readonly value="${esc(shortShareLinkValue)}">
+        <button type="button" class="btn btn-block" data-action="copy-link" data-id="short-share-link-input">Copy short link</button>
+        <a class="btn btn-soft btn-block" href="${esc(shortShareLinkValue)}" target="_blank" rel="noopener">Open preview (see what they see)</a>
+        ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
+        ` : ""}
         ${shareLinkValue ? `
-        <label class="field" for="share-link-input">Your share link</label>
+        <label class="field" for="share-link-input">Your private long link</label>
         <textarea id="share-link-input" rows="3" readonly>${esc(shareLinkValue)}</textarea>
         ${shareLinkValue.length > SHARE_LINK_MAX
           ? `<p class="hint"><strong>This link is very long (${shareLinkValue.length} characters)</strong> because your history is large.
@@ -3933,7 +3967,7 @@ function renderMore() {
              or share the short summary.</p>`
           : `<p class="hint">Link length: ${shareLinkValue.length} characters. It contains your budget numbers
              (no bank details, no passwords). Treat it like a key.</p>`}
-        <button type="button" class="btn btn-block" data-action="copy-link" data-id="share-link-input">Copy share link</button>
+        <button type="button" class="btn btn-block" data-action="copy-link" data-id="share-link-input">Copy private long link</button>
         <a class="btn btn-soft btn-block" href="${esc(shareLinkValue)}" target="_blank" rel="noopener">Open preview (see what they see)</a>
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
@@ -3996,7 +4030,7 @@ function renderMore() {
 
     ${foldOpen("personal-card", "Your personal link", "Your own private space on this device")}
       <p class="muted">Your numbers live only in this browser, on this device, in your own personal space.
-      There is no shared account and no server holding your entries, so nobody else can see them.
+      There is no shared account and no server holding your entries, so nobody else can see them. The only exception is a short share link you create yourself: that snapshot sits on the server for 30 days so the other person can open it.
       A personal link keeps your space separate, even on a shared computer.</p>
       ${SPACE_ID && SPACE_ID !== "demo"
         ? `<p class="hint">You are in your personal space now. Bookmark this page so you always come back to it.</p>`
@@ -4171,15 +4205,52 @@ document.addEventListener("click", async (e) => {
   }
   else if (action === "generate-share-link") {
     // View-only: free in demo, nothing saved, demo counter untouched.
+    shareNote = "";
     shareLinkValue = shareLink(window.location.href, state);
     render();
     showToast(shareLinkValue.length > SHARE_LINK_MAX
-      ? "Share link created, but it is very long — a backup file may work better."
-      : "Share link ready. Only send it to someone you trust.", false);
+      ? "Private link created, but it is very long — a backup file may work better."
+      : "Private link ready. Only send it to someone you trust.", false);
+  }
+  else if (action === "generate-short-share-link") {
+    // View-only: free in demo. Stores the snapshot via /api/share for
+    // 30 days; falls back to the private long link when the backend is
+    // not configured, offline, or this is the offline file copy.
+    shareNote = "";
+    const fallback = (note) => {
+      shareLinkValue = shareLink(window.location.href, state);
+      shareNote = note;
+      render();
+      showToast("Private long link ready instead. Only send it to someone you trust.", false);
+    };
+    if (!/^https?:$/.test(window.location.protocol)) {
+      fallback("Short links need the online PayClear site, so here is the private long link instead — it never leaves your device.");
+    } else {
+      showToast("Creating your short link…", false);
+      try {
+        const res = await fetch("/api/share", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: encodeShare(state) }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && isValidShortShareId(body.id)) {
+          shortShareLinkValue = shortShareLink(window.location.href, body.id);
+          render();
+          showToast("Short link ready. It works for 30 days — only send it to someone you trust.", false);
+        } else if (res.status === 501) {
+          fallback("Short links are not set up on this site yet, so here is the private long link instead — it never leaves your device.");
+        } else {
+          fallback("The short link could not be created just now, so here is the private long link instead — it never leaves your device.");
+        }
+      } catch {
+        fallback("You seem to be offline, so here is the private long link instead — it never leaves your device.");
+      }
+    }
   }
   else if (action === "native-share") {
     try {
-      await navigator.share({ title: "My PayClear budget", text: "Here is my PayClear budget snapshot. Budget numbers only — no bank details.", url: shareLinkValue });
+      await navigator.share({ title: "My PayClear budget", text: "Here is my PayClear budget snapshot. Budget numbers only — no bank details.", url: shortShareLinkValue || shareLinkValue });
     } catch { /* user cancelled the share sheet */ }
   }
   else if (action === "share-view" && pendingShare) {
@@ -4626,7 +4697,12 @@ setInterval(() => {
 
 /* ---------- share access: receiving a snapshot link ---------- */
 function clearShareHash() {
-  try { history.replaceState(null, "", window.location.href.split("#")[0]); } catch { /* file copy */ }
+  try {
+    const url = new URL(window.location.href);
+    url.hash = "";
+    url.searchParams.delete("s");
+    history.replaceState(null, "", url.toString());
+  } catch { /* file copy */ }
 }
 function openShareSheet() {
   if (!pendingShare) return;
@@ -4678,6 +4754,27 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
   if (shareMatch) {
     try { pendingShare = decodeShare(decodeURIComponent(shareMatch[1])); }
     catch (err) { shareError = err; clearShareHash(); }
+  }
+  const shortId = params.get("s");
+  if (!pendingShare && !shareError && shortId) {
+    if (!isValidShortShareId(shortId)) {
+      shareError = new Error("This short link looks incomplete or damaged. Ask the person who sent it to create a fresh link — nothing on your device was changed.");
+      clearShareHash();
+    } else {
+      try {
+        const res = await fetch(`/api/share?id=${encodeURIComponent(shortId)}`);
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.data) pendingShare = decodeShare(body.data);
+        else if (res.status === 404) {
+          shareError = new Error("This short link has expired or was not found. Short links work for 30 days — ask the person who sent it to create a fresh link. Nothing on your device was changed.");
+          clearShareHash();
+        } else {
+          shareError = new Error("This short link could not be opened just now. Check your connection and try again — nothing on your device was changed.");
+        }
+      } catch {
+        shareError = new Error("This short link could not be opened just now. Check your connection and try again — nothing on your device was changed.");
+      }
+    }
   }
   render();
   if (pendingShare) openShareSheet();

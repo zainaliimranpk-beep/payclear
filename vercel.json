@@ -1,1 +1,9 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":null,"framework":null,"outputDirectory":"."}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": null,
+  "framework": null,
+  "outputDirectory": ".",
+  "functions": {
+    "api/share.js": { "maxDuration": 10 }
+  }
+}

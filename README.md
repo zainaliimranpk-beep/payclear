@@ -5,7 +5,9 @@
 PayClear is an original, mobile-first budgeting planner for adults who find
 budgeting overwhelming, including people with ADHD. One calm number, plain
 words, no guilt, no streaks. It is a proper deployable static web app: no
-build step, no server, no account.
+build step and no account. The only optional backend is a tiny
+serverless function for short share links (below); everything else runs
+on the device.
 
 ## What it does
 
@@ -114,10 +116,42 @@ Each customer can have their own link: `https://YOUR-SITE/?space=pc-…`.
 **More > Your personal link** generates one with a copy button. Every space
 uses its own database and storage keys in that browser, so one customer's
 entries can never appear in another customer's space — and since there is
-no server or shared database at all, entries never leave the customer's
-device. Data is per browser/device (the link separates spaces, it does not
+no shared database for entries, entries never leave the customer's
+device (except a short share link the customer creates on purpose). Data is per browser/device (the link separates spaces, it does not
 sync them), so backups are how customers move devices. Seller guidance,
 including honest limits, is in [docs/CUSTOMER-ACCESS.md](docs/CUSTOMER-ACCESS.md).
+
+## Share access: short link + private long link
+
+**More > Share access & backup > Share access** gives any person access to
+see and analyse a budget snapshot, without bank details (there are none):
+
+- **Short link** — `https://YOUR-SITE/?s=AbCd1234`. The snapshot is stored
+  by the `api/share.js` serverless function in Vercel KV / Upstash Redis
+  for **30 days**, then deleted. Anyone with the link can view it.
+- **Private long link** — the snapshot rides in the URL fragment
+  (`#share=…`, ~6,100 characters for a demo-sized budget). It never leaves
+  the device and nothing is stored on a server. This is also the automatic
+  fallback when the backend is not set up, the user is offline, or the
+  offline file copy is used.
+
+Either way the recipient opens the snapshot in its own separate space
+(their numbers are never overwritten), or copies it in with a warning.
+It is a snapshot, not live sync.
+
+### One-time setup for short links (Vercel)
+
+1. Open the **payclear** project in the Vercel dashboard.
+2. **Storage > Create Database > KV** (Upstash Redis) — or create an
+   Upstash Redis database at upstash.com and use its REST credentials.
+3. **Connect** the store to the payclear project. Vercel adds the
+   environment variables automatically: `KV_REST_API_URL` and
+   `KV_REST_API_TOKEN` (for Upstash directly: `UPSTASH_REDIS_REST_URL`
+   and `UPSTASH_REDIS_REST_TOKEN`).
+4. **Redeploy** the project (Deployments > ⋯ > Redeploy, or push a commit).
+
+Until that is done, `/api/share` returns `501 storage_not_configured` and
+the app quietly offers the private long link instead — nothing breaks.
 
 ## Offline copy (zip)
 
@@ -160,7 +194,7 @@ included in the manifest).
 TZ=Asia/Karachi node tests/run-tests.mjs
 ```
 
-41 checks: the acceptance maths (1000 balance, 400 bills, 100 savings, 50
+59 checks: the acceptance maths (1000 balance, 400 bills, 100 savings, 50
 debt minimum, 50 buffer, 10 days → safe 400, 40/day; expense 25 → 375,
 37.50/day; paying the 400 bill → balance 575, safe stays 375), overdue
 bills, negative results, Catch Me Up, backup restore, debt order, `.ics`
