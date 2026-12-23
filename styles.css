@@ -404,3 +404,38 @@ input[type="color"] { min-height: 3.25rem; padding: 0.3rem; cursor: pointer; }
   .cal-more { display: none; }
   .cal-cell { min-height: 3.8rem; }
 }
+
+/* ---------- v5: sticky demo banner, add button, setup checklist ---------- */
+.demo-banner {
+  position: sticky; top: 0.5rem; z-index: 25;
+  box-shadow: var(--shadow);
+}
+.fab {
+  position: fixed; right: 1rem; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 26;
+  min-height: 3.75rem; padding: 0.7rem 1.35rem; border-radius: 999px; border: none; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 800; font-size: 1.1rem;
+  display: flex; align-items: center; gap: 0.4rem; box-shadow: 0 12px 28px rgba(0,0,0,0.28);
+}
+.fab span[aria-hidden="true"] { font-size: 1.6rem; line-height: 1; }
+.fab:active { transform: scale(0.97); }
+.greeting { font-size: 1.15rem; font-weight: 700; margin: 0.25rem 0 0.85rem; }
+.remaining-headline {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 16px;
+  padding: 0.9rem 1rem; margin: 0.75rem 0; display: grid; gap: 0.15rem;
+}
+.remaining-headline span { color: var(--muted); font-weight: 700; }
+.remaining-headline strong { font-size: 1.6rem; line-height: 1.15; }
+.remaining-headline small { color: var(--muted); }
+.week-totals { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.5rem; }
+.week-totals li { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 0.55rem 0.75rem; display: grid; gap: 0.1rem; }
+.week-totals span, .week-totals small { color: var(--muted); }
+.setup-steps { list-style: none; margin: 0.5rem 0 1rem; padding: 0; display: grid; gap: 0.25rem; }
+.setup-steps li { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0; border-bottom: 1px dashed var(--border); }
+.setup-steps li:last-child { border-bottom: none; }
+.setup-steps .grow { flex: 1; min-width: 0; }
+.setup-check {
+  width: 2rem; height: 2rem; flex: none; display: grid; place-items: center; border-radius: 50%;
+  border: 1.5px solid var(--border); color: var(--muted); font-weight: 800;
+}
+.setup-steps li.is-done .setup-check { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+@media print { .fab { display: none !important; } .demo-banner { position: static; } }

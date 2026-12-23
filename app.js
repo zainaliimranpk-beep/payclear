@@ -3,15 +3,15 @@ import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, ETSY_LINK,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
   calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
-  demoChangesLeft, demoLink,
-  debtOrder, debtProjection, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
+  calendarMonthTotals, debtExtraSimulation, debtSummary, demoChangesLeft, demoLink,
+  debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
-  insights, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, parseBackup, parseDemoUsed, pauseCountdown, payBill,
+  insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
   personalLink,
-  recentCategoryIds, requiredPerPeriod, rolledLimit, safeSharePercent, setCalendarEventDone, shiftMonth,
+  recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   sanitizeSpaceId, serializeBackup, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
-  whatIf, yearlyReview,
+  whatIf, yearlyHighlights, yearlyReview,
 } from "./calc.js";
 
 /* ---------- storage: IndexedDB, data never leaves this device ----------
@@ -89,6 +89,7 @@ let viewYear = new Date().getFullYear();
 let calendarMonth = todayISO().slice(0, 7);
 let historyMonth = "all";
 let expandedCategory = null;
+let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -237,6 +238,7 @@ function trackContext(type, targetId) {
     const g = state.goals.find((x) => x.id === targetId);
     return g ? `${g.name}: ${money(g.savedMinor)} saved of ${money(g.targetMinor)} target.` : "Add a savings fund in Goals first.";
   }
+  if (type === "bill") return "This adds a bill due on the date you pick. It counts in your safe number straight away, and you mark it paid when you pay it.";
   const src = state.incomeSources.find((x) => x.id === targetId);
   if (src) return `${src.name}: ${money(incomeReceivedForSource(state, src.id, month))} received of ${money(src.expectedMinor)} expected this month.`;
   return "Only add money that has actually arrived. That keeps your number honest and calm.";
@@ -246,17 +248,18 @@ function trackOptions(type) {
   if (type === "spending") return state.categories.map((c) => ({ id: c.id, label: catLabel(c) }));
   if (type === "debt") return state.debts.filter((d) => d.balanceMinor > 0).map((d) => ({ id: d.id, label: `${d.icon || "◆"} ${d.name}` }));
   if (type === "savings") return state.goals.map((g) => ({ id: g.id, label: `${g.icon || "♥"} ${g.name}` }));
+  if (type === "bill") return state.categories.map((c) => ({ id: c.id, label: catLabel(c) }));
   return [...state.incomeSources.map((s) => ({ id: s.id, label: s.name })), { id: "", label: "Other income" }];
 }
 
 function openTrack(presetType = "spending", preset = {}) {
   let type = presetType;
-  const titles = { spending: "Track spending", debt: "Track a debt payment", savings: "Track savings", income: "Track income" };
+  const titles = { spending: "Track spending", debt: "Track a debt payment", savings: "Track savings", income: "Track income", bill: "Add a bill" };
   openSheet(titles[type] || "Track", `
     <form id="track-form" novalidate>
       <p class="field" id="track-type-label">What are you adding?</p>
       <div class="chips" role="group" aria-labelledby="track-type-label">
-        ${[["spending","Spending"],["debt","Debt payment"],["savings","Savings"],["income","Income"]]
+        ${[["spending","Spending"],["income","Income"],["bill","Bill"],["savings","Savings"],["debt","Debt payment"]]
           .map(([v,l]) => `<button type="button" class="chip" data-track-type="${v}" aria-pressed="${v === type}">${l}</button>`).join("")}
       </div>
       <label class="field" for="track-amount">Amount</label>
@@ -280,7 +283,7 @@ function openTrack(presetType = "spending", preset = {}) {
       <p style="margin-top:1rem"><button class="btn btn-big" type="submit">Save</button></p>
     </form>`);
   const targetSel = $("#track-target");
-  const labels = { spending: "Category", debt: "Which debt?", savings: "Which fund?", income: "Income source" };
+  const labels = { spending: "Category", debt: "Which debt?", savings: "Which fund?", income: "Income source", bill: "Category" };
   function refresh() {
     $("#sheet-title").textContent = titles[type];
     $("#track-target-label").textContent = labels[type];
@@ -293,6 +296,7 @@ function openTrack(presetType = "spending", preset = {}) {
       if (recent) targetSel.value = recent;
     }
     $("#track-context").textContent = trackContext(type, targetSel.value);
+    $("#track-note").placeholder = type === "bill" ? "Bill name, e.g. Electricity" : "e.g. Groceries";
     $("#track-advance-row").hidden = type !== "income" || state.settings.payFrequency === "irregular";
     $("#sheet-body").querySelectorAll("[data-track-type]").forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset.trackType === type)));
@@ -324,6 +328,7 @@ function openTrack(presetType = "spending", preset = {}) {
       debt: "Debt payment saved. Steady progress.",
       savings: "Saved. Small steps count.",
       income: "Income added. Your number has room to breathe.",
+      bill: "Bill added. It is in your safe number now.",
     };
     closeSheet();
     await mutate(messages[type], (s) => trackEntry(s, {
@@ -544,6 +549,11 @@ function openEditLifeGoal(id) {
       <label class="field" for="el-title">Goal</label><input id="el-title" name="title" required value="${esc(g.title)}">
       <label class="field" for="el-date">Target date (optional)</label><input id="el-date" name="targetDate" type="date" value="${g.targetDate || ""}">
       <label class="field" for="el-note">Note</label><input id="el-note" name="note" type="text" value="${esc(g.note || "")}">
+      <div class="two-col">
+        <div><label class="field" for="el-target">Money target (optional)</label><input id="el-target" name="target" type="number" inputmode="decimal" min="0" step="0.01" value="${g.targetMinor ? toMajor(g.targetMinor) : ""}"></div>
+        <div><label class="field" for="el-saved">Saved so far</label><input id="el-saved" name="saved" type="number" inputmode="decimal" min="0" step="0.01" value="${g.savedMinor ? toMajor(g.savedMinor) : ""}"></div>
+        <div><label class="field" for="el-monthly">Monthly contribution</label><input id="el-monthly" name="monthly" type="number" inputmode="decimal" min="0" step="0.01" value="${g.monthlyContributionMinor ? toMajor(g.monthlyContributionMinor) : ""}"></div>
+      </div>
       <label class="field" for="el-status">Status</label>
       <select id="el-status" name="status">
         ${[["not-started","Not started"],["in-progress","In progress"],["done","Done"]]
@@ -559,7 +569,9 @@ function openEditLifeGoal(id) {
     await mutate("Goal updated.", (s) => {
       const x = s.lifeGoals.find((y) => y.id === id);
       if (x) { x.title = fd.get("title"); x.targetDate = fd.get("targetDate") || null;
-        x.note = fd.get("note") || ""; x.status = fd.get("status"); }
+        x.note = fd.get("note") || ""; x.status = fd.get("status");
+        x.targetMinor = toMinor(fd.get("target") || 0); x.savedMinor = toMinor(fd.get("saved") || 0);
+        x.monthlyContributionMinor = toMinor(fd.get("monthly") || 0); }
     });
   });
   $("#el-delete").addEventListener("click", async () => {
@@ -698,6 +710,8 @@ function openOnboarding() {
   openSheet("Let us find your number", `
     <p>Three quick things. Under a minute, and you can skip.</p>
     <form id="onboard-form">
+      <label class="field" for="ob-name">Your name (optional)</label>
+      <input id="ob-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex">
       <label class="field" for="ob-balance">Current balance</label>
       <input id="ob-balance" name="balance" type="number" inputmode="decimal" step="0.01" placeholder="e.g. 1000">
       <div class="two-col">
@@ -747,6 +761,7 @@ function openOnboarding() {
     await mutate("Here is your number.", (s) => {
       s.onboarded = true;
       s.settings.demo = false;
+      s.settings.name = String(fd.get("name") || "").trim();
       s.account.balanceMinor = toMinor(fd.get("balance") || 0);
       s.account.startingBalanceMinor = s.account.balanceMinor;
       s.account.nextPayday = fd.get("payday") || addDaysISO(todayISO(), 14);
@@ -793,7 +808,11 @@ function renderToday() {
     announce(`Safe to spend until payday: ${money(r.safeMinor)}. About ${money(r.perDayMinor)} a day.`);
   }
 
+  const firstName = String(state.settings.name || "").trim().split(/\s+/)[0];
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   $("#tab-today").innerHTML = `
+    <p class="greeting">${greeting}${firstName ? `, ${esc(firstName)}` : ""}. Here is your number.</p>
     <section class="card safe-card" aria-label="Safe to spend">
       <div class="safe-top">
         ${ringSVG(r.isNegative ? 0 : share, `${share} percent of your balance is safe to spend`, "of balance")}
@@ -972,12 +991,18 @@ function renderDashboard() {
 }
 
 function renderEnvelopes() {
-  const mode = state.settings.envelopeMode || "actual";
+  const mode = envelopeMode;
   const month = viewMonth;
-  return `<section class="card" aria-label="Envelopes">
+  return `<section class="card" id="envelopes-card" aria-label="Envelopes">
     <h2>Envelopes · ${monthLabel(month)}</h2>
     <p class="muted">Each category is an envelope. ${mode === "actual" ? "Showing what you actually spent." : "Showing the budgeted amounts."}
     ${state.settings.rollover ? "Unspent money rolls into next month." : "Rollover is off, so each month starts fresh."}</p>
+    ${(() => { const rb = remainingToBudget(state, month);
+      return `<div class="remaining-headline">
+        <span>Remaining to budget</span>
+        <strong class="${rb.remainingMinor < 0 ? "over-label" : ""}">${money(rb.remainingMinor)}</strong>
+        <small>${money(rb.expectedMinor)} expected income − ${money(rb.budgetedMinor)} budgeted in envelopes${rb.remainingMinor < 0 ? ". That is more than expected income, so one envelope may need trimming." : " still to give a job."}</small>
+      </div>`; })()}
     <div class="chips" role="group" aria-label="Envelope view">
       <button type="button" class="chip" data-action="envelope-mode" data-value="actual" aria-pressed="${mode === "actual"}">Actual</button>
       <button type="button" class="chip" data-action="envelope-mode" data-value="budgeted" aria-pressed="${mode === "budgeted"}">Budgeted</button>
@@ -1081,6 +1106,14 @@ function renderCalendar() {
         </div>`;
       }).join("")}
     </div>
+    ${(() => { const ct = calendarMonthTotals(state, calendarMonth);
+      return `<div class="remaining-headline">
+        <span>Scheduled in ${monthLabel(calendarMonth)}</span>
+        <strong>${money(ct.scheduledOutMinor)} out</strong>
+        <small>${ct.count} scheduled item${ct.count === 1 ? "" : "s"}${ct.scheduledIncomeMinor ? ` · ${money(ct.scheduledIncomeMinor)} income expected` : ""}</small>
+      </div>
+      <ul class="week-totals">${ct.weeks.map((w) =>
+        `<li><span>Week ${w.week}</span><strong>${money(w.outMinor)} out</strong>${w.incomeMinor ? `<small>${money(w.incomeMinor)} in</small>` : ""}</li>`).join("")}</ul>`; })()}
     <ul class="legend cal-legend">
       ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label}</li>`).join("")}
@@ -1103,13 +1136,17 @@ function renderLifeGoals() {
   const counts = { "not-started": 0, "in-progress": 0, done: 0 };
   for (const g of state.lifeGoals) counts[g.status] = (counts[g.status] || 0) + 1;
   const label = { "not-started": "Not started", "in-progress": "In progress", done: "Done" };
-  return `<section class="card" aria-label="Everyday goals">
+  return `<section class="card" id="life-goals-card" aria-label="Everyday goals">
     <h2>Everyday goals</h2>
-    <p class="muted">Not about money. Small things that make life feel steadier.
-      ${counts["not-started"]} not started · ${counts["in-progress"]} in progress · ${counts.done} done.</p>
+    <p class="muted">Small things that make life feel steadier. Some may have a money side, most need none.
+      ${counts["not-started"]} not started · ${counts["in-progress"]} in progress · ${counts.done} done.
+      ${lifeGoalMonthlyTotal(state) ? `Monthly contributions across goals: <strong>${money(lifeGoalMonthlyTotal(state))}</strong>.` : ""}</p>
     ${state.lifeGoals.length ? state.lifeGoals.map((g) => `
       <div class="row"><span class="grow"><strong>${esc(g.title)}</strong><br>
-        <span class="muted">${g.targetDate ? `By ${g.targetDate}` : "No date set"}${g.note ? ` · ${esc(g.note)}` : ""}</span></span>
+        <span class="muted">${g.targetDate ? `By ${g.targetDate}` : "No date set"}${g.note ? ` · ${esc(g.note)}` : ""}</span>
+        ${(() => { const m = lifeGoalMoney(g); return m.hasMoney
+          ? `<br><span class="muted">${money(m.savedMinor)} of ${money(m.targetMinor)} (${m.percent}%)${m.monthlyMinor ? ` · ${money(m.monthlyMinor)} a month` : ""}${m.neededMonthlyMinor ? ` · about ${money(m.neededMonthlyMinor)} a month reaches it in time` : m.leftMinor === 0 ? " · target reached" : ""}</span>`
+          : ""; })()}</span>
         <button type="button" class="status-pill status-${g.status}" data-action="cycle-life-goal" data-id="${g.id}"
           aria-label="Status ${label[g.status]}. Tap to change.">${label[g.status]}</button>
         <button type="button" class="btn btn-small btn-ghost" data-action="edit-life-goal" data-id="${g.id}">Edit</button>
@@ -1122,6 +1159,8 @@ function renderLifeGoals() {
       <div class="two-col">
         <div><label class="field" for="life-date">Target date (optional)</label><input id="life-date" name="targetDate" type="date"></div>
         <div><label class="field" for="life-note">Note (optional)</label><input id="life-note" name="note" type="text"></div>
+        <div><label class="field" for="life-target">Money target (optional)</label><input id="life-target" name="target" type="number" inputmode="decimal" min="0" step="0.01"></div>
+        <div><label class="field" for="life-monthly">Monthly contribution</label><input id="life-monthly" name="monthly" type="number" inputmode="decimal" min="0" step="0.01"></div>
       </div>
       <p><button class="btn btn-soft btn-block" type="submit">Add goal</button></p>
     </form>
@@ -1140,7 +1179,7 @@ function renderPlan() {
     ${renderDashboard()}
     ${renderEnvelopes()}
     ${renderCalendar()}
-    <section class="card">
+    <section class="card" id="plan-card">
       <h2>Your plan until payday</h2>
       <div class="row"><span class="grow">Balance</span><span class="amount">${money(r.balanceMinor)}</span></div>
       <div class="row"><span class="grow">Bills before payday</span><span class="amount">− ${money(r.billsMinor)}</span></div>
@@ -1176,7 +1215,7 @@ function renderPlan() {
       </form>
     </section>
 
-    <section class="card">
+    <section class="card" id="bills-card">
       <h2>Bills</h2>
       ${sortedBills.length ? sortedBills.map((b) => `
         <div class="row">
@@ -1307,7 +1346,7 @@ function renderGoals() {
   const totalDebt = state.debts.reduce((a, d) => a + (d.balanceMinor || 0), 0);
   $("#tab-goals").innerHTML = `
     ${renderLifeGoals()}
-    <section class="card">
+    <section class="card" id="savings-card">
       <h2>Savings funds</h2>
       <p class="muted">${money(totalSaved)} saved${totalTarget ? ` of ${money(totalTarget)} across ${state.goals.length} fund${state.goals.length === 1 ? "" : "s"}` : ""}.</p>
       ${state.goals.length ? state.goals.map((g) => {
@@ -1321,8 +1360,13 @@ function renderGoals() {
               <span class="muted">${money(g.savedMinor)} saved of ${money(g.targetMinor)}${plannedLeft ? ` · ${money(plannedLeft)} planned this period` : ""}</span></span>
               ${plannedLeft ? `<button type="button" class="btn btn-small" data-action="move-goal" data-id="${g.id}">Move ${money(plannedLeft)}</button>` : '<span class="badge badge-done">Planned amount moved</span>'}
             </div>
-            ${(() => { const need = neededPerMonth(g);
-              return need.perMonthMinor ? `<p class="hint">To reach this by ${g.targetDate}, about <strong>${money(need.perMonthMinor)} a month</strong> for ${need.months} month${need.months === 1 ? "" : "s"}.</p>` : ""; })()}
+            ${(() => { const pace = savingsPace(state, g);
+              if (pace.done) return '<p class="hint"><span class="badge badge-done">On track</span> Target reached.</p>';
+              if (!pace.perMonthMinor) return '<p class="hint">Add a target date and PayClear will work out a monthly amount.</p>';
+              return `<p class="hint">To reach this by ${g.targetDate}, about <strong>${money(pace.perMonthMinor)} a month</strong> for ${pace.months} month${pace.months === 1 ? "" : "s"}.
+                ${pace.onTrack
+                  ? '<span class="badge badge-done">On track</span>'
+                  : `<span class="badge">A little behind pace</span> <span class="muted">${money(pace.contributedMinor)} moved in the last 30 days. No guilt, just information.</span>`}</p>`; })()}
             <p class="hint">${plan.leftMinor === 0 ? "Target reached. Lovely work."
               : plan.periods ? `At ${money(g.plannedMinor)} per pay period, about ${plan.periods} period${plan.periods === 1 ? "" : "s"} to go.`
               : `Set a planned amount to see a gentle timeline. To finish in 6 periods: ${money(requiredPerPeriod(g, 6))} each.`}</p>
@@ -1360,9 +1404,15 @@ function renderGoals() {
       </form>
     </section>
 
-    <section class="card">
+    <section class="card" id="debt-card">
       <h2>Debt payoff</h2>
-      <p class="muted">${totalDebt > 0 ? `${money(totalDebt)} left across ${state.debts.filter((d) => d.balanceMinor > 0).length} debt${state.debts.filter((d) => d.balanceMinor > 0).length === 1 ? "" : "s"}. ` : ""}Choose an order. Minimums are always counted in your safe number.</p>
+      ${(() => { const ds = debtSummary(state);
+        return ds.activeCount || ds.paymentsCount ? `<div class="insight-grid kpi-grid">
+          <div class="insight"><span>Total debt</span><strong>${money(ds.totalMinor)}</strong><small>across ${ds.activeCount} debt${ds.activeCount === 1 ? "" : "s"}</small></div>
+          <div class="insight"><span>Monthly minimums</span><strong>${money(ds.minimumsMinor)}</strong><small>counted in your safe number</small></div>
+          <div class="insight"><span>Payments logged</span><strong>${ds.paymentsCount}</strong><small>${money(ds.paymentsTotalMinor)} paid so far${ds.lastPaymentDate ? ` · last ${ds.lastPaymentDate}` : ""}</small></div>
+        </div>` : ""; })()}
+      <p class="muted">Choose an order. Minimums are always counted in your safe number.</p>
       <div class="chips" role="group" aria-label="Debt payoff order">
         <button type="button" class="chip" data-action="debt-strategy" data-value="interest" aria-pressed="${debtStrategy === "interest"}">Highest interest first</button>
         <button type="button" class="chip" data-action="debt-strategy" data-value="smallest" aria-pressed="${debtStrategy === "smallest"}">Smallest balance first</button>
@@ -1384,16 +1434,19 @@ function renderGoals() {
               <button type="button" class="btn btn-small btn-ghost" data-action="delete-tx" data-id="${tx.id}" aria-label="Delete this payment">Delete</button></div>`).join("")}
           </details>` : ""; })()}`).join("") : emptyState('No debt listed. Lovely.')}
       ${ordered.length ? (() => {
-        const base = debtProjection(state.debts, debtStrategy, 0);
-        const boosted = debtProjection(state.debts, debtStrategy, debtExtraMinor);
+        const sim = debtExtraSimulation(state.debts, debtStrategy, debtExtraMinor);
+        const base = sim.base;
+        const boosted = sim.boosted;
         const fmtMonths = (m) => m === null ? "not clearing at this pace" : m === 0 ? "clear now" : `${m} month${m === 1 ? "" : "s"}`;
         return `<div class="projection">
           <h3>Payoff projection</h3>
           <p>Minimums only: <strong>${fmtMonths(base.months)}</strong>${base.months ? `, about ${money(base.totalInterestMinor)} interest` : ""}.</p>
           <label class="field" for="debt-extra">Extra each month: <strong id="debt-extra-label">${money(debtExtraMinor)}</strong></label>
           <input id="debt-extra" type="range" min="0" max="50000" step="1000" value="${debtExtraMinor}" aria-describedby="debt-projection-result">
+          <label class="field" for="debt-extra-input">Or type an extra monthly amount</label>
+          <input id="debt-extra-input" type="number" inputmode="decimal" min="0" step="1" value="${toMajor(debtExtraMinor)}">
           <p id="debt-projection-result">With ${money(debtExtraMinor)} extra to <strong>${esc(boosted.order[0] || "")}</strong> first:
-            <strong>${fmtMonths(boosted.months)}</strong>${boosted.months && base.months ? `, saving about ${money(Math.max(0, base.totalInterestMinor - boosted.totalInterestMinor))} interest and ${Math.max(0, base.months - boosted.months)} month${base.months - boosted.months === 1 ? "" : "s"}` : ""}.</p>
+            <strong>${fmtMonths(boosted.months)}</strong>${sim.payoffDate ? `, debt-free around <strong>${sim.payoffDate}</strong>` : ""}${boosted.months && base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} month${sim.monthsSaved === 1 ? "" : "s"}` : ""}.</p>
           <p class="hint">A simple estimate using the interest rates you entered. It is a planning guide, not advice.</p>
         </div>`;
       })() : ""}
@@ -1454,24 +1507,34 @@ function renderMore() {
     : filteredAll.filter((tx) => tx.date.startsWith(historyMonth));
   const histStats = transactionStats(filtered);
   $("#tab-more").innerHTML = `
-    <section class="card">
-      <h2>Setup</h2>
+    <section class="card" id="setup-card">
+      <h2>Guided setup</h2>
+      ${(() => { const prog = setupProgress(state);
+        const links = { name: ["more","setup-card"], income: ["plan","plan-card"], balance: ["plan","plan-card"],
+          bills: ["plan","bills-card"], categories: ["plan","envelopes-card"], savings: ["goals","savings-card"],
+          debt: ["goals","debt-card"], goals: ["goals","life-goals-card"] };
+        return `<p class="muted">${prog.doneCount} of ${prog.total} steps in place. Do them in any order, skip what does not apply.</p>
+        <div class="bar" role="img" aria-label="Setup ${prog.percent} percent complete"><i style="width:${prog.percent}%"></i></div>
+        <ol class="setup-steps">${prog.steps.map((step) => `
+          <li class="${step.done ? "is-done" : ""}">
+            <span class="setup-check" aria-hidden="true">${step.done ? "✓" : "○"}</span>
+            <span class="grow">${esc(step.label)}${step.id === "income" && state.settings.payFrequency !== "irregular"
+              ? `<br><span class="muted">Next paydays: ${nextPaydays(state, 3).join(" · ")}</span>` : ""}</span>
+            <button type="button" class="btn btn-small btn-ghost" data-action="goto-section"
+              data-value="${links[step.id][0]}" data-id="${links[step.id][1]}">${step.done ? "Review" : "Set up"}</button>
+          </li>`).join("")}</ol>`; })()}
       <form id="setup-form">
         <div class="two-col">
-          <div><label class="field" for="setup-currency">Currency</label>
-            <select id="setup-currency" name="currency">
-              ${CURRENCIES.map((c) => `<option value="${c.code}" ${state.settings.currency === c.code ? "selected" : ""}>${c.symbol} ${c.code} · ${c.name}</option>`).join("")}
-            </select></div>
+          <div><label class="field" for="setup-name">Your name (optional)</label>
+            <input id="setup-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex"
+                   value="${esc(state.settings.name || "")}"></div>
           <div><label class="field" for="setup-starting">Starting balance</label>
             <input id="setup-starting" name="starting" type="number" inputmode="decimal" step="0.01"
                    value="${toMajor(state.account.startingBalanceMinor || 0)}"></div>
         </div>
-        <p class="hint">Starting balance is what you began with. Saving it here also sets your current balance to that amount, so only use it when you are setting up or starting fresh.</p>
-        <label class="check-row"><input type="checkbox" name="rollover" ${state.settings.rollover ? "checked" : ""}>
-          Envelope rollover — unspent category money carries into next month</label>
-        <p class="hint">${state.settings.rollover
-          ? "On: if Food has money left at month end, next month's Food envelope starts with that extra room."
-          : "Off: every month each envelope starts again at its normal budget. Simple and predictable."}</p>
+        <p class="hint">Your name is only used for the greeting on Today. Starting balance is what you began with;
+        saving a new one also sets your current balance to that amount, so only change it when setting up or starting fresh.
+        Currency and envelope rollover live in Settings below, in one place.</p>
         <p><button class="btn btn-block" type="submit">Save setup</button></p>
       </form>
       <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How PayClear works</button>
@@ -1543,10 +1606,13 @@ function renderMore() {
         <div class="insight-grid kpi-grid">
           <div class="insight"><span>Income</span><strong>${money(tot("incomeMinor"))}</strong><small>${viewYear}</small></div>
           <div class="insight"><span>Spent + bills</span><strong>${money(tot("spentMinor") + tot("billsMinor"))}</strong><small>${viewYear}</small></div>
-          <div class="insight"><span>Saved</span><strong>${money(tot("savedMinor"))}</strong><small>moved to funds</small></div>
-          <div class="insight"><span>Debt paid</span><strong>${money(tot("debtMinor"))}</strong><small>towards balances</small></div>
+          <div class="insight"><span>Saved year to date</span><strong>${money(tot("savedMinor"))}</strong><small>moved to funds in ${viewYear}</small></div>
+          <div class="insight"><span>Debt paid year to date</span><strong>${money(tot("debtMinor"))}</strong><small>towards balances in ${viewYear}</small></div>
           <div class="insight"><span>Net</span><strong>${money(tot("netMinor"))}</strong><small>income minus outgoings</small></div>
         </div>
+        ${(() => { const hl = yearlyHighlights(state, viewYear);
+          return hl.bestMonth ? `<p class="whatif-result">Best month so far: <strong>${MONTH_NAMES[Number(hl.bestMonth.month.slice(5,7)) - 1]} ${viewYear}</strong>,
+            net <strong>${money(hl.bestMonth.netMinor)}</strong> across ${hl.activeMonths} active month${hl.activeMonths === 1 ? "" : "s"}.</p>` : ""; })()}
         <h3>Income vs spending by month</h3>
         ${ym.map((m, i) => `
           <div class="paired">
@@ -1589,26 +1655,17 @@ function renderMore() {
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="settings-card">
       <h2>Settings</h2>
+      <p class="muted">Each setting lives here once. Appearance changes apply straight away when you tap them;
+      the rest save with the button.</p>
       <form id="settings-form">
+        <h3>Money</h3>
         <div class="two-col">
           <div><label class="field" for="set-currency">Currency</label>
             <select id="set-currency" name="currency">
               ${CURRENCIES.map((c) =>
                 `<option value="${c.code}" ${state.settings.currency === c.code ? "selected" : ""}>${c.symbol} ${c.code} · ${c.name}</option>`).join("")}
-            </select></div>
-          <div><label class="field" for="set-theme">Theme</label>
-            <select id="set-theme" name="theme">
-              ${[["system","Match device"],["light","Light"],["dark","Dark"]].map(([v, label]) =>
-                `<option value="${v}" ${state.settings.theme === v ? "selected" : ""}>${label}</option>`).join("")}
-            </select></div>
-        </div>
-        <div class="two-col">
-          <div><label class="field" for="set-accent">Accent colour</label>
-            <select id="set-accent" name="accent">
-              ${Object.entries(ACCENTS).map(([v, a]) =>
-                `<option value="${v}" ${state.settings.accent === v ? "selected" : ""}>${a.label}</option>`).join("")}
             </select></div>
           <div><label class="field" for="set-frequency">Pay frequency</label>
             <select id="set-frequency" name="frequency">
@@ -1616,6 +1673,19 @@ function renderMore() {
                 .map(([v,l]) => `<option value="${v}" ${state.settings.payFrequency === v ? "selected" : ""}>${l}</option>`).join("")}
             </select></div>
         </div>
+        <label class="check-row"><input type="checkbox" name="rollover" ${state.settings.rollover ? "checked" : ""}>
+          Envelope rollover — unspent category money carries into next month</label>
+        <p class="hint">${state.settings.rollover
+          ? "On: if Food has money left at month end, next month's Food envelope starts with that extra room."
+          : "Off: every month each envelope starts again at its normal budget. Simple and predictable."}</p>
+        <label class="check-row"><input type="checkbox" name="irregular" ${state.settings.irregularIncome ? "checked" : ""}>
+          Irregular income mode — plan only with money already received</label>
+        <h3>Appearance</h3>
+        <label class="field" for="set-theme">Light or dark</label>
+        <select id="set-theme" name="theme">
+          ${[["system","Match device"],["light","Light"],["dark","Dark (night mode)"]].map(([v, label]) =>
+            `<option value="${v}" ${state.settings.theme === v ? "selected" : ""}>${label}</option>`).join("")}
+        </select>
         <p class="field">Colour theme</p>
         <div class="chips" role="group" aria-label="Colour theme">
           ${Object.entries(COLOR_THEMES).map(([id, th]) =>
@@ -1623,19 +1693,12 @@ function renderMore() {
               aria-pressed="${(state.settings.colorTheme || "garden") === id}"
               style="--chip:${th.vars["--accent"]}">${esc(th.label)}</button>`).join("")}
         </div>
-        <div class="two-col">
-          <div><label class="field" for="set-custom-accent">Custom accent colour</label>
-            <input id="set-custom-accent" name="customAccent" type="color" value="${esc(state.settings.customAccent || "#2f6b4f")}"></div>
-          <div><label class="check-row" style="margin-top:2.2rem"><input type="checkbox" id="set-night" name="night" ${state.settings.theme === "dark" ? "checked" : ""}>
-            Night mode</label></div>
-        </div>
-        <p class="hint">Themes, accent and night mode apply straight away.</p>
-        <label class="check-row"><input type="checkbox" name="irregular" ${state.settings.irregularIncome ? "checked" : ""}>
-          Irregular income mode — plan only with money already received</label>
+        <label class="field" for="set-custom-accent">Custom accent colour</label>
+        <input id="set-custom-accent" name="customAccent" type="color" value="${esc(state.settings.customAccent || "#2f6b4f")}">
+        <p class="hint">The colour theme sets the whole palette. The custom accent recolours highlights like the ring and buttons.</p>
+        <h3>Feel</h3>
         <label class="check-row"><input type="checkbox" name="celebrations" ${state.settings.celebrations ? "checked" : ""}>
           Small celebration when a bill is paid or a goal moves</label>
-        <label class="check-row"><input type="checkbox" name="rollover" ${state.settings.rollover ? "checked" : ""}>
-          Monthly rollover — unspent category limit carries to next month</label>
         <label class="field" for="set-etsy">Etsy shop link (demo mode)</label>
         <input id="set-etsy" name="etsyLink" type="url" placeholder="Paste your Etsy link here" value="${esc(etsy)}">
         <p class="hint">Shown in demo mode only. Leave blank until you add your real link.</p>
@@ -1864,6 +1927,11 @@ document.addEventListener("click", async (e) => {
     }
   }
   else if (action === "open-guide") openGuide();
+  else if (action === "goto-section") {
+    currentTab = value; render();
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+  else if (action === "open-track") openTrack();
   else if (action === "view-month") { viewMonth = value; render(); }
   else if (action === "view-year") { viewMonth = shiftMonth(viewMonth, Number(value) * 12); render(); }
   else if (action === "history-month") { historyMonth = value; render(); }
@@ -1883,8 +1951,10 @@ document.addEventListener("click", async (e) => {
       (s) => setCalendarEventDone(s, id, !ev?.done));
   }
   else if (action === "envelope-mode") {
-    await mutate(value === "actual" ? "Showing actual spending." : "Showing budgeted amounts.",
-      (s) => { s.settings.envelopeMode = value; });
+    // View-only switch: free in demo, no undo entry, nothing saved.
+    envelopeMode = value === "budgeted" ? "budgeted" : "actual";
+    render();
+    announce(envelopeMode === "actual" ? "Showing actual spending." : "Showing budgeted amounts.");
   }
   else if (action === "envelope-spend") openTrack("spending", { targetId: id, date: viewMonth === todayISO().slice(0,7) ? todayISO() : `${viewMonth}-01` });
   else if (action === "envelope-expand") { expandedCategory = expandedCategory === id ? null : id; render(); }
@@ -2026,11 +2096,11 @@ function bindForms() {
       s.settings.celebrations = f.get("celebrations") === "on";
       s.settings.rollover = f.get("rollover") === "on";
       s.settings.etsyLink = String(f.get("etsyLink") || "").trim();
-      if (f.get("accent")) s.settings.accent = f.get("accent");
       s.settings.customAccent = String(f.get("customAccent") || "");
-      if (f.get("night") === "on") s.settings.theme = "dark";
-      else if (s.settings.theme === "dark") s.settings.theme = "light";
-      if (f.get("frequency")) s.settings.payFrequency = f.get("frequency");
+      if (f.get("frequency")) {
+        s.settings.payFrequency = f.get("frequency");
+        s.settings.irregularIncome = f.get("frequency") === "irregular" || s.settings.irregularIncome;
+      }
     }); });
 
   on("template-form", async (e) => { e.preventDefault(); const f = fd(e);
@@ -2058,16 +2128,26 @@ function bindForms() {
   });
 
   const debtExtra = document.getElementById("debt-extra");
-  if (debtExtra) debtExtra.addEventListener("input", () => {
-    debtExtraMinor = Number(debtExtra.value);
+  const debtExtraInput = document.getElementById("debt-extra-input");
+  const updateDebtSim = () => {
     const label = document.getElementById("debt-extra-label");
     if (label) label.textContent = money(debtExtraMinor);
-    const boosted = debtProjection(state.debts, debtStrategy, debtExtraMinor);
-    const base = debtProjection(state.debts, debtStrategy, 0);
+    if (debtExtra) debtExtra.value = String(Math.min(50000, debtExtraMinor));
+    const sim = debtExtraSimulation(state.debts, debtStrategy, debtExtraMinor);
     const out = document.getElementById("debt-projection-result");
-    if (out) out.innerHTML = `With ${money(debtExtraMinor)} extra to <strong>${esc(boosted.order[0] || "")}</strong> first: ` +
-      `<strong>${boosted.months === null ? "not clearing at this pace" : boosted.months + " month" + (boosted.months === 1 ? "" : "s")}</strong>` +
-      (boosted.months && base.months ? `, saving about ${money(Math.max(0, base.totalInterestMinor - boosted.totalInterestMinor))} interest and ${Math.max(0, base.months - boosted.months)} months.` : ".");
+    if (out) out.innerHTML = `With ${money(debtExtraMinor)} extra to <strong>${esc(sim.boosted.order[0] || "")}</strong> first: ` +
+      `<strong>${sim.boosted.months === null ? "not clearing at this pace" : sim.boosted.months + " month" + (sim.boosted.months === 1 ? "" : "s")}</strong>` +
+      (sim.payoffDate ? `, debt-free around <strong>${sim.payoffDate}</strong>` : "") +
+      (sim.boosted.months && sim.base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} months.` : ".");
+  };
+  if (debtExtra) debtExtra.addEventListener("input", () => {
+    debtExtraMinor = Number(debtExtra.value);
+    if (debtExtraInput) debtExtraInput.value = String(toMajor(debtExtraMinor));
+    updateDebtSim();
+  });
+  if (debtExtraInput) debtExtraInput.addEventListener("input", () => {
+    debtExtraMinor = Math.max(0, toMinor(debtExtraInput.value || 0));
+    updateDebtSim();
   });
 
   on("month-note-form", async (e) => { e.preventDefault(); const f = fd(e);
@@ -2104,12 +2184,13 @@ function bindForms() {
     await mutate("Goal added. One small step at a time.", (s) => s.lifeGoals.push({
       id: uid(), title: f.get("title"), targetDate: f.get("targetDate") || null,
       note: f.get("note") || "", status: "not-started",
+      targetMinor: toMinor(f.get("target") || 0), savedMinor: 0,
+      monthlyContributionMinor: toMinor(f.get("monthly") || 0),
     })); });
 
   on("setup-form", async (e) => { e.preventDefault(); const f = fd(e);
     await mutate("Setup saved.", (s) => {
-      s.settings.currency = f.get("currency");
-      s.settings.rollover = f.get("rollover") === "on";
+      s.settings.name = String(f.get("name") || "").trim();
       const starting = toMinor(f.get("starting") || 0);
       if (starting !== (s.account.startingBalanceMinor || 0)) {
         s.account.startingBalanceMinor = starting;
@@ -2117,13 +2198,7 @@ function bindForms() {
       }
     }); });
 
-  // Instant theme controls in Settings.
-  const nightToggle = document.getElementById("set-night");
-  if (nightToggle) nightToggle.addEventListener("change", async () => {
-    if (!consumeDemoChange()) { render(); return; }
-    state.settings.theme = nightToggle.checked ? "dark" : "light";
-    await save(); render();
-  });
+  // Instant accent preview in Settings (saving it counts as a change).
   const customAccent = document.getElementById("set-custom-accent");
   if (customAccent) {
     customAccent.addEventListener("input", () => {
@@ -2198,6 +2273,7 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
       undoStack = [];
     }
   }
+  envelopeMode = state.settings.envelopeMode === "budgeted" ? "budgeted" : "actual";
   state.account.lastSeenAt = todayISO();
   await save();
   const params = URL_PARAMS;

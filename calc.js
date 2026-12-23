@@ -63,7 +63,7 @@ export const PAY_FREQUENCIES = ["weekly", "biweekly", "monthly", "irregular"];
 
 export function defaultState() {
   return {
-    version: 4,
+    version: 5,
     onboarded: false,
     settings: {
       currency: "USD",
@@ -80,6 +80,7 @@ export function defaultState() {
       colorTheme: "garden",
       customAccent: "",
       envelopeMode: "actual",
+      name: "",
     },
     account: {
       balanceMinor: 0,
@@ -110,22 +111,23 @@ export function defaultState() {
 }
 
 export const DEMO_CATEGORIES = [
-  ["food","Food & groceries",42000,"✿","#2f6b4f"],["home","Home & bills",26000,"■","#c97b4a"],
-  ["travel","Travel & fuel",14000,"☀","#4a86c9"],["fun","Fun & days out",12000,"★","#c04a7a"],
-  ["health","Health",9000,"♥","#3b9a8a"],["kids","Kids & family",16000,"☀","#e08a3c"],
-  ["pets","Pets",6000,"●","#8a9a3b"],["clothes","Clothes",10000,"◆","#7a6fc0"],
-  ["eating","Eating out",11000,"✿","#d1603d"],["phone","Phone & internet",7000,"▲","#33658a"],
-  ["gifts","Gifts & giving",8000,"♥","#b04a8a"],["learning","Learning",7000,"★","#5b7a3b"],
-  ["work","Work costs",6000,"■","#6b6f8a"],["car","Car & repairs",12000,"▲","#4a6b8a"],
-  ["beauty","Care & beauty",6000,"✿","#c07a9a"],["subs","Subscriptions",5000,"●","#7a4a6b"],
-  ["garden","Home & garden",7000,"✿","#4a8a5b"],["treats","Little treats",5000,"★","#e0a83c"],
-  ["other","Other",10000,"●","#7a6fc0"],
+  ["food","Food & groceries",32000,"✿","#2f6b4f"],["home","Home & bills",22000,"■","#c97b4a"],
+  ["travel","Travel & fuel",10000,"☀","#4a86c9"],["fun","Fun & days out",8000,"★","#c04a7a"],
+  ["health","Health",6000,"♥","#3b9a8a"],["kids","Kids & family",12000,"☀","#e08a3c"],
+  ["pets","Pets",4000,"●","#8a9a3b"],["clothes","Clothes",6000,"◆","#7a6fc0"],
+  ["eating","Eating out",7000,"✿","#d1603d"],["phone","Phone & internet",6000,"▲","#33658a"],
+  ["gifts","Gifts & giving",5000,"♥","#b04a8a"],["learning","Learning",4000,"★","#5b7a3b"],
+  ["work","Work costs",4000,"■","#6b6f8a"],["car","Car & repairs",8000,"▲","#4a6b8a"],
+  ["beauty","Care & beauty",4000,"✿","#c07a9a"],["subs","Subscriptions",3000,"●","#7a4a6b"],
+  ["garden","Home & garden",4000,"✿","#4a8a5b"],["treats","Little treats",3000,"★","#e0a83c"],
+  ["other","Other",6000,"●","#7a6fc0"],
 ];
 
 export function demoState(today = todayISO()) {
   const s = defaultState();
   s.onboarded = true;
   s.settings.demo = true;
+  s.settings.name = "Alex";
   s.settings.bufferMinor = 5000;
   s.account = {
     balanceMinor: 100000,
@@ -182,10 +184,26 @@ export function demoState(today = todayISO()) {
     { id: "demo-p4", type: "savings", amountMinor: 6000, categoryId: "other", date: `${prevMonth}-06`, note: "Saved: Calm cushion", goalId: "demo-goal" },
     { id: "demo-p5", type: "debt", amountMinor: 5000, categoryId: "other", date: `${prevMonth}-08`, note: "Debt payment: Card", debtId: "demo-debt" },
   ];
+  // Fuller sample year: the ten months before last month, so the yearly
+  // review shows a real pattern instead of mostly zeros. Amounts vary a
+  // little month to month, like real life. Current-month figures (and the
+  // safe number) are untouched.
+  for (let back = 2; back <= 11; back++) {
+    const mp = shiftMonth(today.slice(0, 7), -back);
+    const wobble = (back % 4) * 1500;
+    s.transactions.push(
+      { id: `demo-y${back}-pay`, type: "income", amountMinor: 180000, categoryId: "other", date: `${mp}-05`, note: "Main pay", sourceId: "demo-pay" },
+      { id: `demo-y${back}-food`, type: "spent", amountMinor: 19000 + wobble, categoryId: "food", date: `${mp}-10`, note: "Monthly groceries" },
+      { id: `demo-y${back}-travel`, type: "spent", amountMinor: 8000 + (back % 3) * 1000, categoryId: "travel", date: `${mp}-14`, note: "Fuel and bus" },
+      { id: `demo-y${back}-rent`, type: "bill", amountMinor: 40000, categoryId: "home", date: `${mp}-02`, note: "Rent share" },
+      { id: `demo-y${back}-save`, type: "savings", amountMinor: 6000, categoryId: "other", date: `${mp}-06`, note: "Saved: Calm cushion", goalId: "demo-goal" },
+      { id: `demo-y${back}-debt`, type: "debt", amountMinor: 5000, categoryId: "other", date: `${mp}-08`, note: "Debt payment: Card", debtId: "demo-debt" },
+    );
+  }
   s.lifeGoals = [
     { id: "demo-life-1", title: "Walk after dinner three times a week", targetDate: addDaysISO(today, 30), note: "Short and easy counts.", status: "in-progress" },
     { id: "demo-life-2", title: "Sort the paperwork drawer", targetDate: addDaysISO(today, 14), note: "One folder at a time.", status: "not-started" },
-    { id: "demo-life-3", title: "Book a weekend away", targetDate: addDaysISO(today, 60), note: "Weekend fund is nearly there.", status: "done" },
+    { id: "demo-life-3", title: "Book a weekend away", targetDate: addDaysISO(today, 60), note: "Weekend fund is nearly there.", status: "in-progress", targetMinor: 30000, savedMinor: 21000, monthlyContributionMinor: 4500 },
   ];
   s.monthNotes = { [today.slice(0, 7)]: "Demo note: rent is the big one this month. Small treats are planned, not a problem." };
   s.calendarEvents = [
@@ -373,7 +391,7 @@ export function parseBackup(text) {
     monthNotes: state.monthNotes && typeof state.monthNotes === "object" && !Array.isArray(state.monthNotes) ? state.monthNotes : {},
     calendarEvents: Array.isArray(state.calendarEvents) ? state.calendarEvents : [],
     yearArchives: Array.isArray(state.yearArchives) ? state.yearArchives : [],
-    version: 4,
+    version: 5,
   };
 }
 
@@ -817,6 +835,11 @@ export function trackEntry(state, { type, amountMinor, targetId = "", date = tod
   } else if (type === "savings") {
     tx = transferToSavings(state, targetId, amountMinor, date);
     if (tx && note) tx.note = note;
+  } else if (type === "bill") {
+    const bill = { id: uid(), name: note || "Bill", amountMinor, dueDate: date,
+      paid: false, paidAt: null, repeat: recurring ? "monthly" : "none" };
+    state.bills.push(bill);
+    tx = { id: bill.id, type: "bill", amountMinor, categoryId: targetId || "home", date, note: bill.name, scheduled: true };
   } else if (type === "income") {
     tx = applyIncome(state, { amountMinor, date, note: note || "Income", advancePayday });
     if (tx && targetId) tx.sourceId = targetId;
@@ -995,4 +1018,157 @@ export function personalLink(baseUrl, spaceId) {
 }
 export function demoLink(baseUrl) {
   return linkWithParams(baseUrl, { demo: "1" });
+}
+
+/* ---------- v5: comparison-gap fixes ---------- */
+
+// Envelopes headline: expected income minus everything budgeted.
+export function remainingToBudget(state, monthPrefix = todayISO().slice(0, 7)) {
+  const expectedMinor = (state.incomeSources || []).reduce((a, s) => a + (s.expectedMinor || 0), 0);
+  const receivedMinor = (state.incomeSources || []).reduce(
+    (a, s) => a + incomeReceivedForSource(state, s.id, monthPrefix), 0);
+  const budgetedMinor = state.categories.reduce((a, c) => a + (c.limitMinor || 0), 0);
+  return { expectedMinor, receivedMinor, budgetedMinor, remainingMinor: expectedMinor - budgetedMinor };
+}
+
+// Savings pace: monthly amount needed for the target date, plus whether
+// contributions in the last 30 days are keeping up with that pace.
+export function savingsPace(state, goal, today = todayISO()) {
+  const need = neededPerMonth(goal, today);
+  const since = addDaysISO(today, -30);
+  const contributedMinor = state.transactions
+    .filter((t) => t.type === "savings" && t.goalId === goal.id && t.date > since && t.date <= today)
+    .reduce((a, t) => a + t.amountMinor, 0);
+  const done = need.leftMinor === 0;
+  return {
+    ...need,
+    contributedMinor,
+    done,
+    onTrack: done ? true : need.perMonthMinor === null ? null : contributedMinor >= need.perMonthMinor,
+  };
+}
+
+// Debt totals + payments already logged.
+export function debtSummary(state) {
+  const active = state.debts.filter((d) => d.balanceMinor > 0);
+  const payments = state.transactions.filter((t) => t.type === "debt");
+  return {
+    totalMinor: active.reduce((a, d) => a + d.balanceMinor, 0),
+    minimumsMinor: active.reduce((a, d) => a + Math.min(d.minimumMinor || 0, d.balanceMinor), 0),
+    activeCount: active.length,
+    paymentsCount: payments.length,
+    paymentsTotalMinor: payments.reduce((a, t) => a + t.amountMinor, 0),
+    lastPaymentDate: payments.length ? payments.map((t) => t.date).sort().at(-1) : null,
+  };
+}
+
+function addMonthsISO(iso, months) {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setMonth(d.getMonth() + months);
+  return todayISO(d);
+}
+
+// Extra-monthly-payment simulator: interest and time saved vs minimums only.
+export function debtExtraSimulation(debts, strategy = "interest", extraMinor = 0, today = todayISO()) {
+  const base = debtProjection(debts, strategy, 0);
+  const boosted = debtProjection(debts, strategy, Math.max(0, extraMinor || 0));
+  return {
+    base, boosted, extraMinor: Math.max(0, extraMinor || 0),
+    interestSavedMinor: Math.max(0, base.totalInterestMinor - boosted.totalInterestMinor),
+    monthsSaved: base.months !== null && boosted.months !== null ? Math.max(0, base.months - boosted.months) : null,
+    payoffDate: boosted.months === null ? null : addMonthsISO(today, boosted.months),
+    basePayoffDate: base.months === null ? null : addMonthsISO(today, base.months),
+  };
+}
+
+// Calendar month totals: scheduled outgoings/income, split by week row.
+export function calendarMonthTotals(state, monthPrefix) {
+  const [year, monthIdx] = [Number(monthPrefix.slice(0, 4)), Number(monthPrefix.slice(5, 7)) - 1];
+  const weeks = calendarGrid(year, monthIdx).map((week, i) => {
+    let outMinor = 0, incomeMinor = 0, count = 0;
+    for (const cell of week) {
+      if (!cell.inMonth) continue;
+      for (const item of calendarItemsForDate(state, cell.date)) {
+        count++;
+        if (item.kind === "income") incomeMinor += item.amountMinor || 0;
+        else outMinor += item.amountMinor || 0;
+      }
+    }
+    return { week: i + 1, outMinor, incomeMinor, count };
+  });
+  return {
+    month: monthPrefix,
+    scheduledOutMinor: weeks.reduce((a, w) => a + w.outMinor, 0),
+    scheduledIncomeMinor: weeks.reduce((a, w) => a + w.incomeMinor, 0),
+    count: weeks.reduce((a, w) => a + w.count, 0),
+    weeks,
+  };
+}
+
+// Yearly highlights: year-to-date saved/debt and the best month by net.
+export function yearlyHighlights(state, year) {
+  const months = yearlyReview(state, year);
+  const active = months.filter((m) => m.incomeMinor || m.outMinor);
+  const best = active.length ? active.reduce((a, m) => (m.netMinor > a.netMinor ? m : a)) : null;
+  return {
+    savedMinor: months.reduce((a, m) => a + m.savedMinor, 0),
+    debtPaidMinor: months.reduce((a, m) => a + m.debtMinor, 0),
+    incomeMinor: months.reduce((a, m) => a + m.incomeMinor, 0),
+    netMinor: months.reduce((a, m) => a + m.netMinor, 0),
+    activeMonths: active.length,
+    bestMonth: best ? { month: best.month, netMinor: best.netMinor } : null,
+  };
+}
+
+// Next few paydays from the current one, for setup preview.
+export function nextPaydays(state, count = 3) {
+  const out = [];
+  let date = state.account.nextPayday;
+  for (let i = 0; i < count && date; i++) {
+    out.push(date);
+    const next = nextPaydayAfter(date, state.settings.payFrequency);
+    if (!next || next === date) break;
+    date = next;
+  }
+  return out;
+}
+
+// Guided-setup checklist state. Each step is done when the user has put
+// something real there; nothing here blocks using the app.
+export function setupProgress(state) {
+  const steps = [
+    { id: "name", label: "Your name (optional)", done: Boolean(String(state.settings.name || "").trim()) },
+    { id: "income", label: "Income and pay schedule", done: (state.account.payAmountMinor || 0) > 0 || state.incomeSources.length > 0 },
+    { id: "balance", label: "Current balance", done: (state.account.balanceMinor || 0) !== 0 || (state.account.startingBalanceMinor || 0) !== 0 },
+    { id: "bills", label: "Bills due before payday", done: state.bills.length > 0 },
+    { id: "categories", label: "Category envelopes", done: state.categories.some((c) => (c.limitMinor || 0) > 0) },
+    { id: "savings", label: "A savings fund", done: state.goals.length > 0 },
+    { id: "debt", label: "Debts and minimums", done: state.debts.length > 0 },
+    { id: "goals", label: "An everyday goal", done: state.lifeGoals.length > 0 },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  return { steps, doneCount, total: steps.length, percent: Math.round((doneCount / steps.length) * 100) };
+}
+
+// Everyday goals with an optional money side.
+export function lifeGoalMoney(goal, today = todayISO()) {
+  const targetMinor = goal.targetMinor || 0;
+  const savedMinor = goal.savedMinor || 0;
+  const monthlyMinor = goal.monthlyContributionMinor || 0;
+  if (!targetMinor) return { hasMoney: false, targetMinor, savedMinor, monthlyMinor, leftMinor: 0, neededMonthlyMinor: null };
+  const leftMinor = Math.max(0, targetMinor - savedMinor);
+  let neededMonthlyMinor = null;
+  if (leftMinor === 0) neededMonthlyMinor = 0;
+  else if (goal.targetDate) {
+    const months = Math.max(1, Math.ceil(daysBetween(today, goal.targetDate) / 30));
+    neededMonthlyMinor = Math.ceil(leftMinor / months);
+  }
+  return { hasMoney: true, targetMinor, savedMinor, monthlyMinor, leftMinor, neededMonthlyMinor,
+    percent: Math.min(100, Math.round((savedMinor / targetMinor) * 100)) };
+}
+
+export function lifeGoalMonthlyTotal(state) {
+  return state.lifeGoals
+    .filter((g) => g.status !== "done")
+    .reduce((a, g) => a + (g.monthlyContributionMinor || 0), 0);
 }

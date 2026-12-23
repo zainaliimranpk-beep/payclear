@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
-  calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtOrder, debtProjection,
+  calendarGrid, calendarItemsForDate, calendarMonthTotals, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtExtraSimulation, debtOrder, debtProjection, debtSummary,
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
-  filterTransactions, goalPlanner, incomeReceivedForSource, insights, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed,
+  filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  requiredPerPeriod, safeSharePercent, sanitizeSpaceId, serializeBackup, setCalendarEventDone, storageNames, shiftMonth, todayISO,
+  remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
-  upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyReview,
+  upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
 
 let passed = 0;
@@ -401,7 +401,7 @@ check("v3: old v2 backup migrates with safe defaults", () => {
   assert.deepEqual(restored.monthNotes, {});
   assert.equal(restored.settings.colorTheme, "garden");
   assert.equal(restored.settings.envelopeMode, "actual");
-  assert.equal(restored.version, 4);
+  assert.equal(restored.version, 5);
 });
 
 check("v3: demo is rich and still matches acceptance safe number", () => {
@@ -467,6 +467,129 @@ check("v4: personal and demo links", () => {
   assert.equal(id, "pc-0102030405060708090a0b0c");
   assert.equal(sanitizeSpaceId(id), id);
   assert.equal(makeSpaceId([1,2,3]), null);
+});
+
+
+/* ---------- v5 comparison-gap tests ---------- */
+
+check("v5: remaining to budget = expected income minus budgeted", () => {
+  const s = demoState();
+  const rb = remainingToBudget(s);
+  assert.equal(rb.expectedMinor, toMinor(2050));
+  assert.equal(rb.budgetedMinor, toMinor(1540));
+  assert.equal(rb.remainingMinor, toMinor(510));
+  assert.equal(rb.receivedMinor, toMinor(1950));
+  const plain = defaultState();
+  plain.incomeSources = [{ id: "x", name: "Pay", expectedMinor: toMinor(1000) }];
+  plain.categories = [{ id: "a", name: "A", limitMinor: toMinor(1300) }];
+  assert.equal(remainingToBudget(plain).remainingMinor, toMinor(-300));
+});
+
+check("v5: savings monthly-needed and on-track pace", () => {
+  const s = demoState();
+  const goal = { id: "g", name: "Fund", targetMinor: toMinor(600), savedMinor: toMinor(120),
+    targetDate: addDaysISO(todayISO(), 90) };
+  s.transactions = [{ id: "t", type: "savings", amountMinor: toMinor(160), goalId: "g", date: todayISO(), categoryId: "other" }];
+  const pace = savingsPace(s, goal);
+  assert.equal(pace.perMonthMinor, toMinor(160)); // 480 left over 3 months
+  assert.equal(pace.contributedMinor, toMinor(160));
+  assert.equal(pace.onTrack, true);
+  s.transactions[0].amountMinor = toMinor(50);
+  assert.equal(savingsPace(s, goal).onTrack, false);
+  assert.equal(savingsPace(s, { ...goal, savedMinor: toMinor(600) }).done, true);
+  assert.equal(savingsPace(s, { ...goal, targetDate: null }).onTrack, null);
+});
+
+check("v5: debt summary and extra-payment interest saved", () => {
+  const s = demoState();
+  const ds = debtSummary(s);
+  assert.equal(ds.totalMinor, toMinor(780));
+  assert.equal(ds.minimumsMinor, toMinor(75));
+  assert.ok(ds.paymentsCount >= 12); // current + previous + sample-year months
+  assert.equal(ds.paymentsTotalMinor, toMinor(50) * ds.paymentsCount);
+  const sim = debtExtraSimulation(s.debts, "interest", toMinor(50));
+  assert.ok(sim.interestSavedMinor > 0);
+  assert.ok(sim.monthsSaved > 0);
+  assert.ok(sim.payoffDate > todayISO());
+  assert.ok(sim.payoffDate < sim.basePayoffDate);
+  const none = debtExtraSimulation(s.debts, "interest", 0);
+  assert.equal(none.interestSavedMinor, 0);
+  assert.equal(none.monthsSaved, 0);
+});
+
+check("v5: calendar month and weekly totals", () => {
+  const s = demoState();
+  const month = todayISO().slice(0, 7);
+  const ct = calendarMonthTotals(s, month);
+  assert.ok(ct.count >= 3);
+  assert.ok(ct.scheduledOutMinor > 0);
+  assert.equal(ct.weeks.reduce((a, w) => a + w.outMinor, 0), ct.scheduledOutMinor);
+  assert.equal(ct.weeks.reduce((a, w) => a + w.count, 0), ct.count);
+});
+
+check("v5: yearly highlights and fuller demo year", () => {
+  const s = demoState();
+  const year = Number(todayISO().slice(0, 4));
+  const hl = yearlyHighlights(s, year);
+  assert.ok(hl.activeMonths >= 10, `active months ${hl.activeMonths}`);
+  assert.ok(hl.savedMinor >= toMinor(600));
+  assert.ok(hl.debtPaidMinor >= toMinor(500));
+  assert.ok(hl.bestMonth && hl.bestMonth.month.startsWith(String(year)));
+  // Acceptance numbers unchanged by the fuller sample year.
+  const r = computeSafe(s);
+  assert.equal(r.safeMinor, toMinor(400));
+  assert.equal(r.perDayMinor, toMinor(40));
+});
+
+check("v5: guided setup progress and next paydays", () => {
+  const s = demoState();
+  const prog = setupProgress(s);
+  assert.equal(prog.total, 8);
+  assert.equal(prog.doneCount, 8);
+  assert.equal(prog.percent, 100);
+  const fresh = setupProgress(defaultState());
+  assert.ok(fresh.doneCount < 8);
+  const paydays = nextPaydays(s, 3);
+  assert.equal(paydays.length, 3);
+  assert.equal(paydays[0], s.account.nextPayday);
+  assert.equal(paydays[1], addDaysISO(paydays[0], 14)); // biweekly demo
+  s.settings.payFrequency = "irregular";
+  assert.equal(nextPaydays(s, 3).length, 1);
+});
+
+check("v5: everyday goal money target and monthly total", () => {
+  const s = demoState();
+  assert.equal(lifeGoalMonthlyTotal(s), toMinor(45));
+  const g = s.lifeGoals.find((x) => x.targetMinor);
+  const m = lifeGoalMoney(g);
+  assert.equal(m.hasMoney, true);
+  assert.equal(m.leftMinor, toMinor(90));
+  assert.equal(m.neededMonthlyMinor, toMinor(45)); // 90 over ~2 months
+  assert.equal(lifeGoalMoney({ title: "Walk" }).hasMoney, false);
+});
+
+check("v5: track dialog bill type schedules a bill, balance untouched", () => {
+  const s = demoState();
+  const before = s.account.balanceMinor;
+  const billsBefore = s.bills.length;
+  const tx = trackEntry(s, { type: "bill", amountMinor: toMinor(65), targetId: "home",
+    date: addDaysISO(todayISO(), 5), note: "Electricity", recurring: true });
+  assert.equal(s.bills.length, billsBefore + 1);
+  assert.equal(s.account.balanceMinor, before);
+  const bill = s.bills[s.bills.length - 1];
+  assert.equal(bill.name, "Electricity");
+  assert.equal(bill.repeat, "monthly");
+  assert.equal(bill.paid, false);
+  assert.equal(tx.scheduled, true);
+  // It now counts against safe-to-spend (due before payday).
+  assert.equal(computeSafe(s).safeMinor, toMinor(400 - 65));
+});
+
+check("v5: name personalization defaults and demo name", () => {
+  assert.equal(defaultState().settings.name, "");
+  assert.equal(demoState().settings.name, "Alex");
+  const restored = parseBackup(JSON.stringify({ state: { ...defaultState(), settings: { name: "Sam" } } }));
+  assert.equal(restored.settings.name, "Sam");
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);
