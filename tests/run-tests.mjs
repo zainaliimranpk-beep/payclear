@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  decodeShare, encodeShare, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, decodeShare, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -738,6 +738,125 @@ await asyncCheck("api/share: POST stores, GET returns, expiry set, bad input rej
     res = fakeRes();
     await shareHandler({ method: "DELETE", url: "/api/share" }, res);
     assert.equal(res.statusCode, 405);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  }
+});
+
+
+/* ---------- accounts: credentials in DB, budget stays local ---------- */
+check("auth: email/password validation and gate decision", () => {
+  assert.equal(isValidEmail("Alex@Example.com"), true);
+  assert.equal(isValidEmail("not-an-email"), false);
+  assert.equal(isValidEmail("a@b"), false);
+  assert.equal(isValidPassword("1234567"), false);
+  assert.equal(isValidPassword("12345678"), true);
+  // Offline file copy: no login scene. Demo/share: open. Online app: check.
+  assert.equal(authGateDecision({ protocol: "file:" }), "open");
+  assert.equal(authGateDecision({ protocol: "https:", demo: true }), "open");
+  assert.equal(authGateDecision({ protocol: "https:", sharedSpace: true }), "open");
+  assert.equal(authGateDecision({ protocol: "https:", shareLink: true }), "open");
+  assert.equal(authGateDecision({ protocol: "https:" }), "check");
+  assert.equal(authGateDecision({ protocol: "http:" }), "check");
+});
+
+check("auth: per-account local space is stable and isolated", () => {
+  const a = accountSpaceId("Alex@Example.com");
+  assert.equal(a, accountSpaceId(" alex@example.com "));
+  assert.ok(a.startsWith("acct-"));
+  assert.equal(sanitizeSpaceId(a), a);
+  const b = accountSpaceId("sam@example.com");
+  assert.notEqual(a, b);
+  assert.notEqual(storageNames(a).dbName, storageNames(b).dbName);
+  assert.notEqual(storageNames(a).keyPrefix, storageNames(b).keyPrefix);
+  assert.notEqual(storageNames(a).dbName, storageNames(null).dbName);
+  assert.equal(accountSpaceId(""), null);
+});
+
+const authHandler = createRequire(import.meta.url)("../api/auth.js");
+
+await asyncCheck("api/auth: 501 when storage not configured", async () => {
+  delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  const res = fakeRes();
+  await authHandler({ method: "GET", headers: {} }, res);
+  assert.equal(res.statusCode, 501);
+  assert.equal(res.body.error, "storage_not_configured");
+});
+
+await asyncCheck("api/auth: register, duplicate, login, me, logout, hash not plain", async () => {
+  process.env.KV_REST_API_URL = "https://kv.example";
+  process.env.KV_REST_API_TOKEN = "test-token";
+  const store = new Map();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const cmd = JSON.parse(opts.body);
+    let result = null;
+    if (cmd[0] === "SET") {
+      if (!(cmd.includes("NX") && store.has(cmd[1]))) { store.set(cmd[1], cmd[2]); result = "OK"; }
+    } else if (cmd[0] === "GET") result = store.get(cmd[1]) ?? null;
+    else if (cmd[0] === "DEL") { result = store.delete(cmd[1]) ? 1 : 0; }
+    else if (cmd[0] === "INCR") { result = (Number(store.get(cmd[1])) || 0) + 1; store.set(cmd[1], String(result)); }
+    else if (cmd[0] === "EXPIRE") result = 1;
+    return { ok: true, status: 200, json: async () => ({ result }) };
+  };
+  const call = async (req) => { const res = fakeRes(); await authHandler(req, res); return res; };
+  try {
+    // validation
+    let res = await call({ method: "POST", headers: {}, body: { action: "register", email: "bad", password: "longenough" } });
+    assert.equal(res.statusCode, 400); assert.equal(res.body.error, "invalid_email");
+    res = await call({ method: "POST", headers: {}, body: { action: "register", email: "a@example.com", password: "short" } });
+    assert.equal(res.statusCode, 400); assert.equal(res.body.error, "weak_password");
+
+    // register -> 201 + HttpOnly session cookie, only credentials stored
+    res = await call({ method: "POST", headers: {}, body: { action: "register", email: "Alex@Example.com", password: "correct horse", name: "Alex" } });
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.user.email, "alex@example.com");
+    const cookie = res.headers["Set-Cookie"];
+    assert.ok(cookie.includes("payclear_session=") && cookie.includes("HttpOnly") && cookie.includes("Secure"));
+    const userKeys = [...store.keys()].filter((k) => k.startsWith("payclear:user:"));
+    assert.equal(userKeys.length, 1);
+    const record = JSON.parse(store.get(userKeys[0]));
+    assert.equal(record.email, "alex@example.com");
+    assert.ok(record.salt && record.hash && record.hash !== "correct horse");
+    assert.ok(!JSON.stringify(record).includes("correct horse"), "password never stored plain");
+    assert.ok(!("transactions" in record) && !("balanceMinor" in record), "no budget data in DB");
+    const sessionCookie = cookie.split(";")[0];
+
+    // duplicate -> 409, original password still works
+    res = await call({ method: "POST", headers: {}, body: { action: "register", email: "alex@example.com", password: "another password" } });
+    assert.equal(res.statusCode, 409);
+
+    // me with/without cookie
+    res = await call({ method: "GET", headers: { cookie: sessionCookie } });
+    assert.equal(res.statusCode, 200); assert.equal(res.body.user.name, "Alex");
+    res = await call({ method: "GET", headers: {} });
+    assert.equal(res.statusCode, 401);
+
+    // wrong password and unknown user -> same generic 401
+    res = await call({ method: "POST", headers: {}, body: { action: "login", email: "alex@example.com", password: "wrong password" } });
+    assert.equal(res.statusCode, 401); assert.equal(res.body.error, "invalid_credentials");
+    res = await call({ method: "POST", headers: {}, body: { action: "login", email: "nobody@example.com", password: "whatever123" } });
+    assert.equal(res.statusCode, 401); assert.equal(res.body.error, "invalid_credentials");
+
+    // login ok
+    res = await call({ method: "POST", headers: {}, body: { action: "login", email: "alex@example.com", password: "correct horse" } });
+    assert.equal(res.statusCode, 200);
+    const cookie2 = res.headers["Set-Cookie"].split(";")[0];
+
+    // logout kills the session
+    res = await call({ method: "POST", headers: { cookie: cookie2 }, body: { action: "logout" } });
+    assert.equal(res.statusCode, 200);
+    res = await call({ method: "GET", headers: { cookie: cookie2 } });
+    assert.equal(res.statusCode, 401);
+
+    // rate limit: 10 failures then 429
+    for (let i = 0; i < 10; i++) {
+      await call({ method: "POST", headers: {}, body: { action: "login", email: "alex@example.com", password: "wrong password" } });
+    }
+    res = await call({ method: "POST", headers: {}, body: { action: "login", email: "alex@example.com", password: "correct horse" } });
+    assert.equal(res.statusCode, 429);
   } finally {
     globalThis.fetch = realFetch;
     delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;

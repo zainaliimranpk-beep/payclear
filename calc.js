@@ -1021,6 +1021,54 @@ export function demoLink(baseUrl) {
   return linkWithParams(baseUrl, { demo: "1" });
 }
 
+/* ---------- accounts: credentials in DB, budget data stays local ----------
+   Online, PayClear asks for an account (email + password). Only those
+   credentials are stored on the server (password hashed). The budget
+   itself stays in the user's private local JSON/IndexedDB on their
+   device, in a space derived from their account so two accounts on one
+   browser never mix. The offline file copy has no login at all, and the
+   demo is never gated. */
+export function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+export function isValidEmail(email) {
+  const e = normalizeEmail(email);
+  return e.length >= 3 && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+}
+export function isValidPassword(password) {
+  return typeof password === "string" && password.length >= 8 && password.length <= 200;
+}
+
+// Deterministic local space for an account (cyrb53, two seeds -> 16 hex).
+// Not a secret: it only separates storage on this device; the login
+// session is what proves who you are.
+export function accountSpaceId(email) {
+  const e = normalizeEmail(email);
+  if (!e) return null;
+  const hash = (seed) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < e.length; i++) {
+      const ch = e.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  };
+  return `acct-${hash(0).slice(0, 16)}`;
+}
+
+// Decide whether the login gate applies before the app opens.
+// "open" = go straight in (offline file, demo, shared-budget link/space).
+// "check" = online: ask the server who is logged in, gate if nobody.
+export function authGateDecision({ protocol = "", demo = false, sharedSpace = false, shareLink = false } = {}) {
+  if (!/^https?:$/.test(protocol)) return "open"; // offline file copy: no login scene
+  if (demo) return "open"; // Etsy demo stays open, clearly labelled
+  if (sharedSpace || shareLink) return "open"; // recipient viewing a shared snapshot
+  return "check";
+}
+
 /* ---------- v5: comparison-gap fixes ---------- */
 
 // Envelopes headline: expected income minus everything budgeted.

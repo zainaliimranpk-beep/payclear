@@ -1,0 +1,203 @@
+// PayClear user accounts — Vercel serverless function.
+//
+// Only credentials live in the database: email, optional name, and a salted
+// scrypt password hash. Budget data is NEVER stored here; it stays in the
+// user's private local JSON/IndexedDB on their own device. (The one other
+// thing in KV is a short share-link snapshot a user creates on purpose,
+// in api/share.js, deleted after 30 days.)
+//
+// POST { action: "register", email, password, name? } -> { user } + cookie
+// POST { action: "login",    email, password }        -> { user } + cookie
+// POST { action: "logout" }                           -> { ok: true }
+// GET  (session cookie)                               -> { user } or 401
+//
+// Storage: Vercel KV / Upstash Redis REST, same env vars as api/share.js.
+// Without them: 501 { error: "storage_not_configured" } and the app offers
+// "Continue without account on this device" so nobody is locked out.
+
+const crypto = require("crypto");
+const { promisify } = require("util");
+const scrypt = promisify(crypto.scrypt);
+
+const SESSION_COOKIE = "payclear_session";
+const SESSION_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const MAX_BODY_CHARS = 4096;
+const MAX_FAILED_LOGINS = 10;
+const FAILED_WINDOW_SECONDS = 15 * 60;
+const USER_PREFIX = "payclear:user:";
+const SESSION_PREFIX = "payclear:session:";
+const FAIL_PREFIX = "payclear:loginfail:";
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function storageConfig(env = process.env) {
+  const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL || "";
+  const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN || "";
+  return url && token ? { url: url.replace(/\/$/, ""), token } : null;
+}
+
+function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+function isValidEmail(email) {
+  const e = normalizeEmail(email);
+  return e.length >= 3 && e.length <= 254 && EMAIL_PATTERN.test(e);
+}
+function isValidPassword(password) {
+  return typeof password === "string" && password.length >= 8 && password.length <= 200;
+}
+const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+const userKey = (email) => USER_PREFIX + sha256(normalizeEmail(email));
+const sessionKey = (token) => SESSION_PREFIX + sha256(token);
+const failKey = (email) => FAIL_PREFIX + sha256(normalizeEmail(email));
+
+async function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
+  const hash = (await scrypt(password, salt, 64)).toString("hex");
+  return { salt, hash };
+}
+async function verifyPassword(password, salt, expectedHash) {
+  const { hash } = await hashPassword(password, salt);
+  const a = Buffer.from(hash, "hex");
+  const b = Buffer.from(String(expectedHash || ""), "hex");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+async function redis(config, command, fetchImpl = fetch) {
+  const res = await fetchImpl(config.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+  });
+  if (!res.ok) throw new Error(`storage responded ${res.status}`);
+  const body = await res.json();
+  return body ? body.result : null;
+}
+
+function send(res, status, body, cookie) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  if (cookie) res.setHeader("Set-Cookie", cookie);
+  res.end(JSON.stringify(body));
+}
+const sessionCookie = (token) =>
+  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_SECONDS}`;
+const clearedCookie = () =>
+  `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+
+function readCookie(req, name) {
+  const header = (req.headers && (req.headers.cookie || req.headers.Cookie)) || "";
+  for (const part of String(header).split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return rest.join("=");
+  }
+  return "";
+}
+
+async function readJsonBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") {
+    if (req.body.length > MAX_BODY_CHARS) throw new Error("too_large");
+    return JSON.parse(req.body);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_CHARS) throw new Error("too_large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+async function startSession(config, user) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  await redis(config, ["SET", sessionKey(token),
+    JSON.stringify({ email: user.email, name: user.name || "", createdAt: new Date().toISOString() }),
+    "EX", SESSION_SECONDS]);
+  return token;
+}
+const publicUser = (user) => ({ email: user.email, name: user.name || "" });
+
+async function handler(req, res) {
+  const config = storageConfig();
+  if (!config) return send(res, 501, { error: "storage_not_configured" });
+
+  try {
+    if (req.method === "GET") {
+      const token = readCookie(req, SESSION_COOKIE);
+      if (!token) return send(res, 401, { error: "not_logged_in" });
+      const raw = await redis(config, ["GET", sessionKey(token)]);
+      if (!raw) return send(res, 401, { error: "not_logged_in" }, clearedCookie());
+      const session = JSON.parse(raw);
+      return send(res, 200, { user: publicUser(session) });
+    }
+
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "GET, POST");
+      return send(res, 405, { error: "method_not_allowed" });
+    }
+
+    let body;
+    try { body = await readJsonBody(req); }
+    catch (e) {
+      return send(res, e.message === "too_large" ? 413 : 400,
+        { error: e.message === "too_large" ? "too_large" : "invalid_body" });
+    }
+    const action = body && body.action;
+
+    if (action === "logout") {
+      const token = readCookie(req, SESSION_COOKIE);
+      if (token) await redis(config, ["DEL", sessionKey(token)]);
+      return send(res, 200, { ok: true }, clearedCookie());
+    }
+
+    if (action !== "register" && action !== "login") {
+      return send(res, 400, { error: "invalid_action" });
+    }
+    const email = normalizeEmail(body.email);
+    const password = body.password;
+    if (!isValidEmail(email)) return send(res, 400, { error: "invalid_email" });
+    if (!isValidPassword(password)) return send(res, 400, { error: "weak_password" });
+
+    if (action === "register") {
+      const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+      const { salt, hash } = await hashPassword(password);
+      const user = { email, name, salt, hash, createdAt: new Date().toISOString() };
+      // NX: never overwrite an existing account.
+      const result = await redis(config, ["SET", userKey(email), JSON.stringify(user), "NX"]);
+      if (result !== "OK") return send(res, 409, { error: "account_exists" });
+      const token = await startSession(config, user);
+      return send(res, 201, { user: publicUser(user) }, sessionCookie(token));
+    }
+
+    // login
+    const fails = Number(await redis(config, ["GET", failKey(email)])) || 0;
+    if (fails >= MAX_FAILED_LOGINS) return send(res, 429, { error: "too_many_attempts" });
+    const raw = await redis(config, ["GET", userKey(email)]);
+    const user = raw ? JSON.parse(raw) : null;
+    // Dummy hash for unknown users so timing does not reveal who exists.
+    const ok = user
+      ? await verifyPassword(password, user.salt, user.hash)
+      : await verifyPassword(password, "0".repeat(32), "0".repeat(128)).then(() => false);
+    if (!ok) {
+      const count = await redis(config, ["INCR", failKey(email)]);
+      if (count === 1) await redis(config, ["EXPIRE", failKey(email), FAILED_WINDOW_SECONDS]);
+      return send(res, 401, { error: "invalid_credentials" });
+    }
+    await redis(config, ["DEL", failKey(email)]);
+    const token = await startSession(config, user);
+    return send(res, 200, { user: publicUser(user) }, sessionCookie(token));
+  } catch {
+    return send(res, 502, { error: "storage_unavailable" });
+  }
+}
+
+module.exports = handler;
+module.exports._test = {
+  storageConfig, normalizeEmail, isValidEmail, isValidPassword,
+  hashPassword, verifyPassword, userKey, sessionKey, readCookie,
+  SESSION_COOKIE, SESSION_SECONDS, MAX_FAILED_LOGINS,
+};

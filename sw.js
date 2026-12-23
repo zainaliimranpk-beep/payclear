@@ -1,5 +1,5 @@
 // PayClear service worker: cache the app shell so it works fully offline.
-const CACHE = "payclear-v11";
+const CACHE = "payclear-v12";
 const ASSETS = [
   ".",
   "index.html",
@@ -26,7 +26,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  if (new URL(event.request.url).pathname.startsWith("/api/")) return; // short-link backend: always live
+  if (new URL(event.request.url).pathname.startsWith("/api/")) return; // auth + short-link backend: always live, never cached
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;

@@ -9,7 +9,8 @@ Simple setup (about one minute)
 1. Unzip this file anywhere you like, for example your Documents
    folder or your phone's Downloads folder.
 2. Double-click (or tap) PayClear.html. It opens in your normal
-   web browser. No install, no account, no internet needed.
+   web browser. No install, no login, no internet needed.
+   (This offline copy never asks for an account.)
 3. Bookmark the page, or use your browser menu's
    "Add to Home Screen" / "Install app" if offered, so it is
    easy to find next time.

@@ -7,26 +7,37 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  personalLink,
+  accountSpaceId, authGateDecision, isValidEmail, isValidPassword, personalLink,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, shareSummaryText, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
   whatIf, yearlyHighlights, yearlyReview,
 } from "./calc.js";
 
-/* ---------- storage: IndexedDB, data never leaves this device ----------
+/* ---------- storage: IndexedDB, budget data stays on this device ----------
    Per-customer isolation: ?space=<id> gives that customer their own database
    and storage keys on this device, so spaces can never see each other.
-   ?demo=1 uses its own "demo" space, so trying the demo never touches real data. */
+   ?demo=1 uses its own "demo" space, so trying the demo never touches real data.
+   Online, an account login picks a per-account space (acct-…); only the
+   credentials are stored on the server, never the budget. */
 const URL_PARAMS = new URLSearchParams(window.location.search);
 // Demo always uses its own space, so a demo link can never overwrite a
 // customer's personal space even if both parameters are present.
-const SPACE_ID = URL_PARAMS.get("demo") === "1"
+const REQUESTED_SPACE_ID = URL_PARAMS.get("demo") === "1"
   ? "demo"
   : sanitizeSpaceId(URL_PARAMS.get("space"));
-const STORAGE = storageNames(SPACE_ID);
-const DB_NAME = STORAGE.dbName;
-const KEY_PREFIX = STORAGE.keyPrefix;
+let SPACE_ID = REQUESTED_SPACE_ID;
+let STORAGE = storageNames(SPACE_ID);
+let DB_NAME = STORAGE.dbName;
+let KEY_PREFIX = STORAGE.keyPrefix;
+let accountUser = null; // { email, name } when logged in online
+let authFallback = false; // continued without account (backend unreachable)
+function setSpace(spaceId) {
+  SPACE_ID = spaceId;
+  STORAGE = storageNames(SPACE_ID);
+  DB_NAME = STORAGE.dbName;
+  KEY_PREFIX = STORAGE.keyPrefix;
+}
 const DEMO_USED_KEY = `${KEY_PREFIX}demo-changes-used`;
 let demoUsed = 0;
 try { demoUsed = parseDemoUsed(localStorage.getItem(DEMO_USED_KEY)); } catch { demoUsed = 0; }
@@ -43,16 +54,16 @@ function idb(dbName = DB_NAME) {
     req.onerror = () => reject(req.error);
   });
 }
-async function storeGet(key) {
+async function storeGet(key, storage = STORAGE) {
   try {
-    const db = await idb();
+    const db = await idb(storage.dbName);
     return await new Promise((resolve, reject) => {
       const req = db.transaction("kv").objectStore("kv").get(key);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   } catch {
-    const raw = localStorage.getItem(`${KEY_PREFIX}${key}`);
+    const raw = localStorage.getItem(`${storage.keyPrefix}${key}`);
     return raw ? JSON.parse(raw) : undefined;
   }
 }
@@ -95,7 +106,7 @@ let pendingShare = null; // decoded #share= snapshot waiting for the recipient's
 let shareLinkValue = ""; // generated private long link (view-only, free in demo)
 let shortShareLinkValue = ""; // generated short link via /api/share, if configured
 let shareNote = ""; // plain note when short link fell back to the long link
-const IS_SHARED_SPACE = Boolean(SPACE_ID && SPACE_ID.startsWith("shared-"));
+const IS_SHARED_SPACE = Boolean(REQUESTED_SPACE_ID && REQUESTED_SPACE_ID.startsWith("shared-"));
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -287,7 +298,7 @@ const VIEWS = {
   history: { tab: "more", sections: ["history-card"] },
   yearly: { tab: "more", sections: ["yearly-card"] },
   settings: { tab: "more", sections: ["appearance-card", "settings-card"] },
-  space: { tab: "more", sections: ["share-card", "backup-card", "personal-card", "demo-card"] },
+  space: { tab: "more", sections: ["account-card", "share-card", "backup-card", "personal-card", "demo-card"] },
   about: { tab: "more", sections: ["about-card"] },
 };
 const SECTION_VIEW = {
@@ -297,7 +308,7 @@ const SECTION_VIEW = {
   "pause-card": "pause", "setup-card": "setup", "insights-card": "setup",
   "history-card": "history", "yearly-card": "yearly", "appearance-card": "settings",
   "settings-card": "settings", "backup-card": "space", "personal-card": "space",
-  "demo-card": "space", "share-card": "space", "about-card": "about",
+  "demo-card": "space", "share-card": "space", "account-card": "space", "about-card": "about",
 };
 let currentView = "today";
 function pageLabel(view) {
@@ -511,7 +522,7 @@ function openGuide() {
         <p>Savings funds, debt payoff in the order you choose, everyday goals, and a 24-hour pause list for impulse buys.</p>
       </div>
     </div>
-    <p class="hint">No account, no bank connection, no analytics. Everything stays on this device and works offline. Export a backup now and then to keep it safe.</p>
+    <p class="hint">No bank connection, no analytics. Your budget stays on this device and works offline; online, only your login details are stored on the server. Export a backup now and then to keep it safe.</p>
     <p><button type="button" class="btn btn-big" id="guide-close">Got it</button></p>`);
   $("#guide-close").addEventListener("click", closeSheet);
 }
@@ -897,7 +908,7 @@ function openOnboarding() {
       <button type="button" class="btn btn-ghost btn-block" id="ob-guide">How PayClear works</button>
       <button type="button" class="btn btn-ghost btn-block" id="ob-skip">Skip for now</button>
     </div>
-    <p class="hint">No account. No bank connection. Your data stays on this device.</p>`);
+    <p class="hint">No bank connection. Your budget data stays on this device; only login details are stored online.</p>`);
   $("#onboard-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -1703,7 +1714,7 @@ function renderMore() {
   const etsy = (state.settings.etsyLink || ETSY_LINK || "").trim();
   const baseUrl = window.location.href;
   const myPersonalLink = personalSpaceId ? personalLink(baseUrl, personalSpaceId) : "";
-  const currentPersonalLink = SPACE_ID && SPACE_ID !== "demo" ? personalLink(baseUrl, SPACE_ID) : "";
+  const currentPersonalLink = SPACE_ID && SPACE_ID !== "demo" && !SPACE_ID.startsWith("acct-") ? personalLink(baseUrl, SPACE_ID) : "";
   const shownPersonalLink = currentPersonalLink || myPersonalLink;
 
   const ins = insights(state);
@@ -1843,6 +1854,31 @@ function renderMore() {
     ${foldClose()}
 
 
+    ${foldOpen("account-card", "Your account", "Login details only — your budget stays on this device", true)}
+      ${accountUser ? `
+        <p class="muted">You are logged in as <strong>${esc(accountUser.email)}</strong>.</p>
+        <p class="hint">Only your email and a scrambled (hashed) password are stored on the server.
+        Your budget numbers live only in this browser, on this device, in your own account space —
+        they are never uploaded. The one exception is a short share link you create yourself:
+        that snapshot sits on the server for 30 days so the other person can open it.</p>
+        <button type="button" class="btn btn-soft btn-block" data-action="logout">Log out</button>`
+      : authFallback ? `
+        <p class="muted">You continued without an account on this device because the login
+        service could not be reached. Your numbers stay in this browser either way.</p>
+        <p class="hint">Reload the page when you are back online to log in or create an account.</p>`
+      : !/^https?:$/.test(window.location.protocol) ? `
+        <p class="muted">This is the offline copy, so there is no login here — it just opens.
+        Your numbers live only on this device.</p>`
+      : state.settings.demo ? `
+        <p class="muted">This is the demo, so there is no login. Sample numbers only.</p>`
+      : `
+        <p class="muted">You are not logged in. Reload the page to log in or create an account.
+        Only your email and a scrambled (hashed) password would be stored on the server;
+        your budget stays on this device.</p>`}
+      <p class="hint">Forgot your password? There is no password-reset email yet, so keep your
+      password somewhere safe. If you are stuck, contact the seller.</p>
+    ${foldClose()}
+
     ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
       <p class="muted">Give access to any person — partner, family or friend — without sharing bank details.
       PayClear has no bank connection, so a share link only carries your budget numbers.</p>
@@ -1936,8 +1972,9 @@ function renderMore() {
     ${foldClose()}
 
     ${foldOpen("personal-card", "Your personal link", "Your own private space on this device")}
-      <p class="muted">Your numbers live only in this browser, on this device, in your own personal space.
-      There is no shared account and no server holding your entries, so nobody else can see them. The only exception is a short share link you create yourself: that snapshot sits on the server for 30 days so the other person can open it.
+      <p class="muted">Your numbers live only in this browser, on this device, in your own space.
+      No server holds your entries, so nobody else can see them; online, only your login details
+      (email and a scrambled password) are stored. The only exception is a short share link you create yourself: that snapshot sits on the server for 30 days so the other person can open it.
       A personal link keeps your space separate, even on a shared computer.</p>
       ${SPACE_ID && SPACE_ID !== "demo"
         ? `<p class="hint">You are in your personal space now. Bookmark this page so you always come back to it.</p>`
@@ -1953,7 +1990,7 @@ function renderMore() {
       : `<button type="button" class="btn btn-block" data-action="generate-personal-link">Create my personal link</button>`}
       <h3>How your privacy works</h3>
       <ul class="shortcut-list">
-        <li>Entries are stored in this browser only. Nothing is sent anywhere.</li>
+        <li>Entries are stored in this browser only. Your budget is never uploaded; only login details (email + scrambled password) are stored online, plus a short share snapshot if you create one.</li>
         <li>Each personal link opens a separate space. Another person's link cannot show your entries.</li>
         <li>Clearing this browser's site data would erase your space, so export a backup now and then.</li>
         <li>To use PayClear on another device, export a backup here and import it there.</li>
@@ -1975,7 +2012,16 @@ function renderMore() {
     ${foldClose()}
 
     ${foldOpen("about-card", "About PayClear", "Privacy, installing and shortcuts", true)}
-      <p>PayClear shows one clear number: what is safe to spend until payday. No account, no bank connection, no analytics. It works offline after the first load.</p>
+      <p>PayClear shows one clear number: what is safe to spend until payday. No bank connection, no analytics. It works offline after the first load.</p>
+      <h3>Your account and your data</h3>
+      <p class="muted">Online, you log in with an email and password. Only those login details are
+      stored on the server, and your password is stored scrambled (hashed), never as plain text.
+      Your budget itself is never uploaded: it lives in your private local data (IndexedDB) on this
+      device, in a space tied to your account, so two accounts on one browser never mix.
+      The one exception is a short share link you create yourself — that snapshot is stored on the
+      server for 30 days so the other person can open it, then deleted.
+      The offline file copy has no login at all; it just opens. There is no password-reset email
+      yet, so keep your password somewhere safe; if you are stuck, contact the seller.</p>
       <p class="muted">PayClear is a planning tool, not financial or medical advice. For big money decisions, a qualified adviser can help.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
@@ -2053,6 +2099,15 @@ function render() {
     <button type="button" class="btn btn-small" data-action="open-catchup">Catch me up</button>
     <button type="button" class="btn btn-small btn-ghost" data-action="dismiss-catchup">Not now</button>`;
 
+  const sideNote = document.querySelector(".sidebar-note");
+  if (sideNote) {
+    sideNote.innerHTML = accountUser
+      ? `Logged in as ${esc(accountUser.email)}<br>Your numbers stay on this device.<br>
+         <button type="button" class="link-btn" data-action="logout">Log out</button>`
+      : !/^https?:$/.test(window.location.protocol)
+        ? `Offline copy — no login needed.<br>Your numbers stay on this device.`
+        : `Your numbers stay on this device.<br>Only login details are stored online.`;
+  }
   const sideAppearance = document.getElementById("sidebar-appearance");
   if (sideAppearance) {
     sideAppearance.innerHTML = `<p class="sidebar-appearance-label">Appearance</p>
@@ -2080,7 +2135,12 @@ document.addEventListener("click", async (e) => {
   if (!el) return;
   const { action, id, value } = el.dataset;
 
-  if (action === "close-sheet") closeSheet();
+  if (action === "logout") {
+    try { await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }) }); } catch { /* reload shows the gate anyway */ }
+    window.location.href = window.location.href.split(/[?#]/)[0];
+  }
+  else if (action === "close-sheet") closeSheet();
   else if (action === "demo-reset") {
     const etsyLink = state.settings.etsyLink;
     await mutate("Demo reset to the sample numbers. Free changes stay as they are.",
@@ -2576,6 +2636,7 @@ function bindForms() {
 
 /* ---------- keyboard, connectivity, gentle tick ---------- */
 document.addEventListener("keydown", (e) => {
+  if (document.querySelector(".auth-gate")) return; // login screen is up
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "select" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
   if ($("#sheet").open) return;
@@ -2627,10 +2688,158 @@ function openShareSheet() {
     </div>`);
 }
 
+
+/* ---------- accounts: login gate (online only) ----------
+   Only credentials are stored on the server. The budget stays in the
+   user's private local data on this device, in a per-account space.
+   Offline file copy: no login. Demo: never gated. Shared-budget links:
+   recipient can view without an account. If the login service is
+   unreachable or not set up, offer "Continue without account" so a
+   buyer is never locked out of their own numbers. */
+const AUTH_ERRORS = {
+  invalid_email: "That email does not look right. Check it and try again.",
+  weak_password: "Please choose a password of at least 8 characters.",
+  account_exists: "An account with that email already exists. Try logging in instead.",
+  invalid_credentials: "That email and password do not match an account. Check them and try again, or create an account below.",
+  too_many_attempts: "Too many tries just now. Wait a few minutes, then try again.",
+  storage_not_configured: "Accounts are not set up on this site yet.",
+  storage_unavailable: "The login service could not be reached just now.",
+};
+function showAuthGate({ note = "", allowFallback = false } = {}) {
+  return new Promise((resolve) => {
+    let mode = "login";
+    const overlay = document.createElement("div");
+    overlay.className = "auth-gate";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "auth-title");
+    document.body.appendChild(overlay);
+    const draw = (error = "") => {
+      overlay.innerHTML = `
+      <section class="card auth-card">
+        <div class="brand" aria-label="PayClear"><span class="brand-mark" aria-hidden="true">✓</span><span>PayClear</span></div>
+        <h1 id="auth-title">${mode === "login" ? "Welcome back" : "Create your account"}</h1>
+        <p class="muted">See what is safe to spend today, without doing the maths.</p>
+        <p class="hint">Only your email and a scrambled (hashed) password are stored online.
+        Your budget numbers stay private on this device — they are never uploaded.</p>
+        ${note ? `<p class="hint"><strong>${esc(note)}</strong></p>` : ""}
+        ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
+        <form id="auth-form" novalidate>
+          ${mode === "register" ? `<label class="field" for="auth-name">Your name (optional)</label>
+          <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex">` : ""}
+          <label class="field" for="auth-email">Email</label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+          <label class="field" for="auth-password">Password</label>
+          <input id="auth-password" name="password" type="password" required
+            autocomplete="${mode === "register" ? "new-password" : "current-password"}"
+            placeholder="${mode === "register" ? "At least 8 characters" : "Your password"}">
+          <p><button class="btn btn-big" type="submit">${mode === "login" ? "Log in" : "Create account"}</button></p>
+        </form>
+        <button type="button" class="btn btn-ghost btn-block" id="auth-switch">
+          ${mode === "login" ? "New here? Create an account" : "Already have an account? Log in"}</button>
+        ${allowFallback ? `<button type="button" class="btn btn-soft btn-block" id="auth-fallback">
+          Continue without account on this device</button>
+          <p class="hint">Your numbers stay in this browser either way. You can log in later by reloading.</p>` : ""}
+        <p class="hint">Forgot your password? There is no password-reset email yet, so keep it
+        somewhere safe. If you are stuck, contact the seller.</p>
+        <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
+      </section>`;
+      overlay.querySelector("#auth-switch").addEventListener("click", () => {
+        mode = mode === "login" ? "register" : "login"; draw(); overlay.querySelector("#auth-email")?.focus();
+      });
+      const fb = overlay.querySelector("#auth-fallback");
+      if (fb) fb.addEventListener("click", () => { overlay.remove(); resolve(null); });
+      overlay.querySelector("#auth-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const email = String(f.get("email") || "").trim();
+        const password = String(f.get("password") || "");
+        if (!isValidEmail(email)) return draw(AUTH_ERRORS.invalid_email);
+        if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
+        const btn = e.target.querySelector("button[type=submit]");
+        btn.disabled = true; btn.textContent = mode === "login" ? "Logging in…" : "Creating account…";
+        try {
+          const res = await fetch("/api/auth", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: mode, email, password,
+              name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body.user) { overlay.remove(); resolve(body.user); return; }
+          if (res.status === 501 || res.status === 502) {
+            note = "The login service could not be reached just now, so you can continue without an account on this device.";
+            allowFallback = true;
+          }
+          draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
+        } catch {
+          note = "You seem to be offline, so you can continue without an account on this device.";
+          allowFallback = true;
+          draw("The login service could not be reached just now.");
+        }
+      });
+      overlay.querySelector("#auth-email")?.focus();
+    };
+    draw();
+  });
+}
+
+// Move into this account's own local space. First login on a device that
+// already has numbers (standard space, or the personal link that was
+// opened): copy them into the account space once, so nothing is lost.
+async function enterAccountSpace(user) {
+  accountUser = user;
+  const acctId = accountSpaceId(user.email);
+  if (!acctId) return;
+  const existing = await storeGet("state", storageNames(acctId));
+  if (!existing) {
+    const sourceId = REQUESTED_SPACE_ID && REQUESTED_SPACE_ID !== "demo" &&
+      !REQUESTED_SPACE_ID.startsWith("shared-") ? REQUESTED_SPACE_ID : null;
+    const source = await storeGet("state", storageNames(sourceId));
+    if (source && (source.onboarded || (source.transactions || []).length)) {
+      await storeSet("state", source, storageNames(acctId));
+    }
+  }
+  setSpace(acctId);
+}
+
+async function authGate() {
+  const decision = authGateDecision({
+    protocol: window.location.protocol,
+    demo: URL_PARAMS.get("demo") === "1",
+    sharedSpace: IS_SHARED_SPACE,
+    shareLink: Boolean(URL_PARAMS.get("s")) || /#share=/.test(window.location.hash),
+  });
+  if (decision === "open") return;
+  try {
+    const res = await fetch("/api/auth", { headers: { Accept: "application/json" } });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.user) { await enterAccountSpace(body.user); return; }
+    if (res.status === 401) {
+      const user = await showAuthGate();
+      if (user) await enterAccountSpace(user);
+      return;
+    }
+    const user = await showAuthGate({
+      note: res.status === 501
+        ? "Accounts are not set up on this site yet, so you can continue without an account on this device."
+        : "The login service could not be reached just now, so you can continue without an account on this device.",
+      allowFallback: true,
+    });
+    if (user) await enterAccountSpace(user); else authFallback = true;
+  } catch {
+    const user = await showAuthGate({
+      note: "You seem to be offline, so you can continue without an account on this device.",
+      allowFallback: true,
+    });
+    if (user) await enterAccountSpace(user); else authFallback = true;
+  }
+}
+
 /* ---------- start ---------- */
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; render(); });
 
 (async function init() {
+  await authGate();
   const saved = await storeGet("state");
   if (saved) {
     try { state = parseBackup(JSON.stringify({ state: saved })); } catch { state = defaultState(); }
@@ -2648,6 +2857,7 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
       undoStack = [];
     }
   }
+  if (accountUser && accountUser.name && !state.settings.name) state.settings.name = accountUser.name;
   envelopeMode = state.settings.envelopeMode === "budgeted" ? "budgeted" : "actual";
   state.account.lastSeenAt = todayISO();
   await save();

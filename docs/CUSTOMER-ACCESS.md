@@ -1,8 +1,39 @@
-# PayClear customer access — demo, personal links, share access and offline copies
+# PayClear customer access — accounts, demo, personal links, share access and offline copies
 
 This note is for the seller. It explains, honestly, what each customer gets
 and what the limits are, so the Etsy listing can promise exactly what the
 app delivers.
+
+## Accounts (online): credentials only, budget stays on the device
+
+Online, the full version opens with a login/register screen. Accounts
+are stored as people register; login only works for a stored account.
+
+- **In the database: only credentials** — email, optional name, and a
+  salted scrypt password hash (never the plain password), plus a
+  30-day session token. Nothing else.
+- **The budget is never in the database.** Each user's numbers stay in
+  their private local JSON/IndexedDB on their own device, in a space
+  tied to their account, so two accounts on one browser never mix.
+  First login on a device that already has numbers copies them into
+  the account space once.
+- **Demo link: no login.** `?demo=1` stays open for shoppers.
+- **Shared-budget link: no login for the recipient** to view it.
+- **Offline copy: no login scene at all** — the downloaded file just
+  opens, as before.
+- If the login service is down/not set up, the screen offers
+  **"Continue without account on this device"** so a buyer is never
+  locked out of their own numbers.
+- **No password-reset email yet** (no mail service). The app says so
+  plainly; tell buyers to keep their password safe. A forgotten
+  password cannot be recovered by you either — the budget itself is
+  still on their device and the offline copy/backup still work.
+- Logging in on a new device does **not** bring the budget with it
+  (it was never uploaded): move devices with Export/Import backup.
+
+Setup: the same Vercel KV store as short links (below) powers
+accounts (`api/auth.js`). Once KV is connected and redeployed, both
+work; before that, the gate offers continue-without-account.
 
 ## The three ways in
 
@@ -62,9 +93,9 @@ How it works, honestly:
 - In the shared space they can browse every page. Edits there stay on
   their device only; they do not go back to the sender.
 - **It is a snapshot, not live sync.** When the sender's budget changes,
-  they send a fresh link. Truly live shared access (both people editing
-  the same budget in real time) would need accounts, which PayClear
-  deliberately does not have — do not promise it in a listing.
+  they send a fresh link. Accounts exist for login only; they do not
+  sync budgets between people or devices — do not promise live shared
+  access in a listing.
 - **Anyone with the link can view the budget numbers in it.** Budget
   numbers only (no bank details, no passwords; sensitive-looking fields
   are stripped before encoding), but treat it like a key and only send
@@ -93,11 +124,13 @@ short links work immediately; no code change needed.
 
 ## Why customers cannot see each other
 
-There is **no shared database of customer entries**. PayClear stores
-entries in the customer's own browser (IndexedDB, with a localStorage
-fallback) on their own device. Nothing is uploaded — the single
-exception is a short share link a customer creates on purpose, which
-stores that one snapshot on the server for 30 days (see above). On top of that, each
+There is **no shared database of customer entries**. The database
+holds only account credentials (email + hashed password) and sessions.
+PayClear stores entries in the customer's own browser (IndexedDB,
+with a localStorage fallback) on their own device, in a per-account
+space. Budget data is never uploaded — the single exception is a
+short share link a customer creates on purpose, which stores that one
+snapshot on the server for 30 days (see above). On top of that, each
 personal link (`?space=…`) uses its own separate database and storage keys
 on that device, so even two people sharing one computer, each with their
 own link, have fully isolated spaces. One customer entering a bill can
@@ -115,10 +148,9 @@ the first customer's browser.
 - **The 15-change demo limit is a soft, client-side gate.** It is stored in
   the visitor's browser, like the sample planner it mirrors. A determined
   person could clear site data or edit storage to get more demo changes.
-  Real licence enforcement would need a server with accounts, which
-  PayClear deliberately does not have (no accounts is a feature for this
-  audience). Price and describe it as a generous try-before-you-buy demo,
-  not as copy protection.
+  Accounts now exist for the full version online, but the demo itself
+  is deliberately open. Price and describe it as a generous
+  try-before-you-buy demo, not as copy protection.
 - The offline file works from `file://` in modern browsers; storage there
   is still per-browser. Some browsers restrict storage for local files, in
   which case the app falls back to localStorage, and the backup export
@@ -126,13 +158,15 @@ the first customer's browser.
 
 ## Simple seller steps for each Etsy order
 
-1. Generate a fresh personal link (More > Your personal link), or make an
-   unguessable id yourself: `https://YOUR-SITE/?space=pc-<random>`.
-2. Send the buyer, in the Etsy delivery message:
-   - their personal link, with one line: "Bookmark this link — it is your
-     own private PayClear space. Your numbers stay in your browser."
-   - the offline zip (`payclear-offline.zip`) as the digital download, for
-     anyone who prefers no internet at all.
-3. Remind them once: export a backup now and then (More > Backup).
-4. Never reuse one buyer's space id for another buyer, and never send the
-   demo link as the paid product.
+1. Send the buyer the site link and tell them: "Create your account
+   with your email and a password. Only your login details are stored
+   online — your budget stays private on your device."
+   (A personal link, More > Your personal link, still works as an
+   extra separate space on a shared computer; never reuse one buyer's
+   space id for another.)
+2. Also send the offline zip (`payclear-offline.zip`) as the digital
+   download, for anyone who prefers no internet at all — it has no
+   login and just opens.
+3. Remind them once: keep the password safe (no reset email yet), and
+   export a backup now and then (More > Backup).
+4. Never send the demo link as the paid product.

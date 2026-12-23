@@ -5,9 +5,10 @@
 PayClear is an original, mobile-first budgeting planner for adults who find
 budgeting overwhelming, including people with ADHD. One calm number, plain
 words, no guilt, no streaks. It is a proper deployable static web app: no
-build step and no account. The only optional backend is a tiny
-serverless function for short share links (below); everything else runs
-on the device.
+build step. Online there is a simple email/password account, but only
+the credentials are stored on the server — the budget itself always
+stays on the device. Two tiny serverless functions (`api/auth.js`,
+`api/share.js`) are the whole backend; everything else runs locally.
 
 ## What it does
 
@@ -110,6 +111,33 @@ Resetting the sample numbers does not refill the changes; the seller can
 refill for testing with `?demo=1&reset=1`. The full version is unlimited.
 More > Demo shows a copyable demo link.
 
+## Accounts (online) — credentials only, budget stays local
+
+Online, PayClear opens with a friendly login/register screen
+(`api/auth.js`, same KV store as short links). **Only credentials are
+stored in the database**: email, optional name, and a salted scrypt
+password hash (never the plain password). Sessions are a random token
+in an HttpOnly cookie, 30 days; failed logins are rate-limited
+(10 tries / 15 minutes). A login only works for an account that was
+registered; wrong email/password gets one generic message.
+
+The budget is **never uploaded**. It stays in the user's private local
+JSON/IndexedDB on their device, in a per-account space (`acct-…`
+derived from the email), so two accounts on one browser never mix.
+First login on a device that already has numbers copies them into the
+account space once, so nothing is lost. Account email + Log out are in
+the sidebar and **More > Share access & backup > Your account**.
+
+Exceptions, plainly: the **demo** (`?demo=1`) is never gated; a
+**shared-budget link** opens for the recipient without an account; the
+**offline file copy has no login at all** — it just opens. If the login
+service is unreachable or not set up (`501 storage_not_configured`),
+the gate offers **"Continue without account on this device"** so nobody
+is locked out of their own numbers. There is **no password-reset
+email** yet (no mail service) — the app says so and tells users to
+keep their password safe / contact the seller. Setup is the same KV
+store as short links below; no extra step once that is connected.
+
 ## Personal links (per-customer isolation)
 
 Each customer can have their own link: `https://YOUR-SITE/?space=pc-…`.
@@ -167,10 +195,13 @@ app change so the offline copy stays current.
 
 ## Privacy
 
-No account, no bank connection, no analytics. Data is stored on the device
-in IndexedDB (integer minor units, so no rounding drift), namespaced per
-personal space. Export a JSON backup from **More**; PayClear reminds you
-gently when one is due.
+No bank connection, no analytics. Online, only login details (email +
+salted password hash) are stored on the server; budget data is stored
+on the device in IndexedDB (integer minor units, so no rounding
+drift), namespaced per account/personal space, and is never uploaded —
+except a short share-link snapshot the user creates on purpose
+(30 days, then deleted). Export a JSON backup from **More**; PayClear
+reminds you gently when one is due.
 
 ## Run locally
 
@@ -194,7 +225,7 @@ included in the manifest).
 TZ=Asia/Karachi node tests/run-tests.mjs
 ```
 
-59 checks: the acceptance maths (1000 balance, 400 bills, 100 savings, 50
+63 checks: the acceptance maths (1000 balance, 400 bills, 100 savings, 50
 debt minimum, 50 buffer, 10 days → safe 400, 40/day; expense 25 → 375,
 37.50/day; paying the 400 bill → balance 575, safe stays 375), overdue
 bills, negative results, Catch Me Up, backup restore, debt order, `.ics`
@@ -202,8 +233,11 @@ export, plus v2 logic: what-if, income/payday advance, savings transfers,
 edit/delete transactions, recurring bills, debt projection, goal planner,
 timeline/weekly/insights, history filter and CSV, budget templates,
 validation, pause countdown, the demo safe number, v3 month/envelope/
-calendar/yearly/archive logic, and v4 demo-change counter, space-id
-sanitization, per-space storage isolation, and personal/demo links.
+calendar/yearly/archive logic, v4 demo-change counter, space-id
+sanitization, per-space storage isolation, personal/demo links, share
+links (encode/decode, short-link API with a fake KV), and accounts
+(validation, gate decision, per-account space, register/duplicate/
+login/me/logout/rate-limit with a fake KV, password never stored plain).
 
 ## Deploy
 

@@ -626,3 +626,13 @@ details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
   .tab-panel { display: block; }
   .tab-panel > * { display: block !important; margin-bottom: 1rem; }
 }
+
+/* Login gate (online only; offline copy and demo never show it) */
+.auth-gate {
+  position: fixed; inset: 0; z-index: 60; overflow-y: auto;
+  display: grid; place-items: center; padding: 1rem;
+  background: var(--bg);
+}
+.auth-card { width: 100%; max-width: 26rem; margin: 0; }
+.auth-card h1 { font-size: 1.6rem; margin: 0.8rem 0 0.3rem; }
+.auth-card .btn-block { margin-top: 0.6rem; }
