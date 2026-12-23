@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  accountSpaceId, authGateDecision, decodeShare, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, decodeShare, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -861,6 +861,22 @@ await asyncCheck("api/auth: register, duplicate, login, me, logout, hash not pla
     globalThis.fetch = realFetch;
     delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
   }
+});
+
+check("fresh unset-up state is detected (no shortfall alarm)", () => {
+  const s = defaultState();
+  assert.equal(isFreshState(s), true);
+  s.onboarded = true; // skipped setup: still fresh
+  assert.equal(isFreshState(s), true);
+  s.account.balanceMinor = toMinor(10);
+  assert.equal(isFreshState(s), false);
+  s.account.balanceMinor = 0;
+  s.bills = [{ id: "b", name: "Rent", amountMinor: toMinor(5), dueDate: todayISO(), paid: false }];
+  assert.equal(isFreshState(s), false);
+  s.bills = [];
+  s.transactions = [{ id: "t", type: "expense", amountMinor: toMinor(1), date: todayISO() }];
+  assert.equal(isFreshState(s), false);
+  assert.equal(isFreshState(demoState()), false);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, isValidEmail, isValidPassword, personalLink,
+  accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, shareSummaryText, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -862,11 +862,12 @@ function openCatchMeUp() {
 }
 
 function openOnboarding() {
+  const knownName = String(state.settings.name || accountUser?.name || "").trim();
   openSheet("Let us find your number", `
-    <p>Three quick things. Under a minute, and you can skip.</p>
+    <p>${knownName ? `Hi ${esc(knownName.split(/\s+/)[0])}. ` : ""}Three quick things. Under a minute, and you can skip.</p>
     <form id="onboard-form">
-      <label class="field" for="ob-name">Your name (optional)</label>
-      <input id="ob-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex">
+      ${knownName ? "" : `<label class="field" for="ob-name">Your name (optional)</label>
+      <input id="ob-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex" value="${esc(knownName)}">`}
       <label class="field" for="ob-balance">Current balance</label>
       <input id="ob-balance" name="balance" type="number" inputmode="decimal" step="0.01" placeholder="e.g. 1000">
       <div class="two-col">
@@ -916,7 +917,7 @@ function openOnboarding() {
     await mutate("Here is your number.", (s) => {
       s.onboarded = true;
       s.settings.demo = false;
-      s.settings.name = String(fd.get("name") || "").trim();
+      s.settings.name = String(fd.get("name") || "").trim() || knownName;
       s.account.balanceMinor = toMinor(fd.get("balance") || 0);
       s.account.startingBalanceMinor = s.account.balanceMinor;
       s.account.nextPayday = fd.get("payday") || addDaysISO(todayISO(), 14);
@@ -936,7 +937,7 @@ function openOnboarding() {
   $("#ob-guide").addEventListener("click", openGuide);
   $("#ob-skip").addEventListener("click", async () => {
     closeSheet();
-    await mutate("No problem. Add numbers whenever you are ready.", (s) => { s.onboarded = true; });
+    await mutate("No problem. Add numbers whenever you are ready.", (s) => { s.onboarded = true; if (knownName && !s.settings.name) s.settings.name = knownName; });
   });
   $("#ob-demo").addEventListener("click", async () => {
     closeSheet();
@@ -947,6 +948,7 @@ function openOnboarding() {
 /* ---------- Today ---------- */
 function renderToday() {
   const r = computeSafe(state);
+  const needsSetup = isFreshState(state);
   const nextBills = state.bills.filter((b) => !b.paid)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 3);
   const pauseDue = state.pauseList.filter((p) => new Date(p.reviewAt) <= new Date());
@@ -958,32 +960,40 @@ function renderToday() {
   const periodDays = { weekly: 7, biweekly: 14, monthly: 30, irregular: Math.max(r.days, 1) }[state.settings.payFrequency] || 14;
   const progress = Math.max(0, Math.min(100, Math.round(((periodDays - r.days) / periodDays) * 100)));
 
-  if (lastSafeAnnounced !== r.safeMinor) {
+  if (needsSetup) {
+    if (lastSafeAnnounced !== "setup") {
+      lastSafeAnnounced = "setup";
+      announce("Welcome to PayClear. Add your current balance to see what is safe to spend.");
+    }
+  } else if (lastSafeAnnounced !== r.safeMinor) {
     lastSafeAnnounced = r.safeMinor;
     announce(`Safe to spend until payday: ${money(r.safeMinor)}. About ${money(r.perDayMinor)} a day.`);
   }
 
-  const firstName = String(state.settings.name || "").trim().split(/\s+/)[0];
+  const firstName = String(state.settings.name || accountUser?.name || "").trim().split(/\s+/)[0];
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   $("#tab-today").innerHTML = `
-    <p class="greeting">${greeting}${firstName ? `, ${esc(firstName)}` : ""}. Here is your number.</p>
+    <p class="greeting">${greeting}${firstName ? `, ${esc(firstName)}` : ""}. ${needsSetup ? "Let us set up your number." : "Here is your number."}</p>
     <section class="card safe-card" aria-label="Safe to spend">
       <div class="safe-top">
-        ${ringSVG(r.isNegative ? 0 : share, `${share} percent of your balance is safe to spend`, "of balance")}
+        ${ringSVG(needsSetup || r.isNegative ? 0 : share, needsSetup ? "Setup not finished yet" : `${share} percent of your balance is safe to spend`, needsSetup ? "to set up" : "of balance")}
         <div class="safe-main">
-          <p class="safe-label">${r.isNegative ? "Shortfall until payday" : "Safe to spend until payday"}</p>
-          <p class="safe-number ${r.isNegative ? "is-negative" : ""}" aria-live="polite">${money(Math.abs(r.safeMinor))}</p>
-          ${r.isNegative
+          <p class="safe-label">${needsSetup ? "Let us find your number" : r.isNegative ? "Shortfall until payday" : "Safe to spend until payday"}</p>
+          <p class="safe-number ${!needsSetup && r.isNegative ? "is-negative" : ""}" aria-live="polite">${needsSetup ? "—" : money(Math.abs(r.safeMinor))}</p>
+          ${needsSetup
+            ? `<p class="per-day">Add your current balance and next payday, and PayClear will work out what is safe to spend. Nothing is wrong — it just needs your starting numbers.</p>`
+            : r.isNegative
             ? `<p class="per-day">That is <strong>${money(r.shortfallMinor)} more</strong> than is free right now.</p>`
             : `<p class="per-day">Today's gentle guide: <strong>${money(r.perDayMinor)}</strong></p>`}
         </div>
       </div>
-      ${r.isNegative ? `<p class="muted">No panic. One small change can help. You could review
+      ${needsSetup ? `<p><button type="button" class="btn btn-big" data-action="open-onboarding">Add my balance</button></p>` : ""}
+      ${!needsSetup && r.isNegative ? `<p class="muted">No panic. One small change can help. You could review
            ${biggestBill ? `the <strong>${esc(biggestBill.name)}</strong> bill (${money(biggestBill.amountMinor)})` : "a bill"},
            ${r.savingsMinor > 0 ? `planned savings (${money(r.savingsMinor)}), ` : ""}
            or your buffer (${money(r.bufferMinor)}).</p>` : ""}
-      <div class="payday-progress">
+      ${needsSetup ? "" : `<div class="payday-progress">
         <div class="row"><span class="grow">Payday ${friendlyDate(state.account.nextPayday)}</span>
         <span>${r.days} day${r.days === 1 ? "" : "s"} to go</span></div>
         <div class="bar" role="img" aria-label="${progress} percent of the way to payday"><i style="width:${progress}%"></i></div>
@@ -997,7 +1007,7 @@ function renderToday() {
         <div class="row"><span class="grow">Minimum debt payments due</span><span class="amount">− ${money(r.debtMinor)}</span></div>
         <div class="row"><span class="grow">Buffer you keep aside</span><span class="amount">− ${money(r.bufferMinor)}</span></div>
         <div class="row"><span class="grow"><strong>Safe to spend</strong></span><span class="amount">${money(r.safeMinor)}</span></div>
-      </details>
+      </details>`}
     </section>
 
     <div class="action-pair">
@@ -2135,7 +2145,8 @@ document.addEventListener("click", async (e) => {
   if (!el) return;
   const { action, id, value } = el.dataset;
 
-  if (action === "logout") {
+  if (action === "open-onboarding") openOnboarding();
+  else if (action === "logout") {
     try { await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }) }); } catch { /* reload shows the gate anyway */ }
     window.location.href = window.location.href.split(/[?#]/)[0];
@@ -2708,6 +2719,8 @@ const AUTH_ERRORS = {
 function showAuthGate({ note = "", allowFallback = false } = {}) {
   return new Promise((resolve) => {
     let mode = "login";
+    let savedEmail = "";
+    let savedName = "";
     const overlay = document.createElement("div");
     overlay.className = "auth-gate";
     overlay.setAttribute("role", "dialog");
@@ -2726,9 +2739,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
         <form id="auth-form" novalidate>
           ${mode === "register" ? `<label class="field" for="auth-name">Your name (optional)</label>
-          <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex">` : ""}
+          <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex" value="${esc(savedName)}">` : ""}
           <label class="field" for="auth-email">Email</label>
-          <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+          <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(savedEmail)}">
           <label class="field" for="auth-password">Password</label>
           <input id="auth-password" name="password" type="password" required
             autocomplete="${mode === "register" ? "new-password" : "current-password"}"
@@ -2745,7 +2758,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
       </section>`;
       overlay.querySelector("#auth-switch").addEventListener("click", () => {
-        mode = mode === "login" ? "register" : "login"; draw(); overlay.querySelector("#auth-email")?.focus();
+        savedEmail = overlay.querySelector("#auth-email")?.value.trim() || savedEmail;
+        savedName = overlay.querySelector("#auth-name")?.value.trim() || savedName;
+        mode = mode === "login" ? "register" : "login"; draw();
       });
       const fb = overlay.querySelector("#auth-fallback");
       if (fb) fb.addEventListener("click", () => { overlay.remove(); resolve(null); });
@@ -2754,6 +2769,8 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         const f = new FormData(e.target);
         const email = String(f.get("email") || "").trim();
         const password = String(f.get("password") || "");
+        savedEmail = email; // keep the email on failure; only the password clears
+        savedName = String(f.get("name") || "").trim() || savedName;
         if (!isValidEmail(email)) return draw(AUTH_ERRORS.invalid_email);
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
         const btn = e.target.querySelector("button[type=submit]");
@@ -2777,7 +2794,8 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
           draw("The login service could not be reached just now.");
         }
       });
-      overlay.querySelector("#auth-email")?.focus();
+      // After a failed try, put the cursor back in the (cleared) password box.
+      overlay.querySelector(error && savedEmail ? "#auth-password" : "#auth-email")?.focus();
     };
     draw();
   });

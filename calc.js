@@ -110,6 +110,16 @@ export function defaultState() {
   };
 }
 
+// A brand-new, unset-up budget: no balance entered yet and nothing
+// recorded. The UI shows a gentle setup prompt for this instead of a
+// shortfall alarm caused only by the default buffer.
+export function isFreshState(state) {
+  return Boolean(state) && !state.settings?.demo &&
+    !(state.account?.balanceMinor) &&
+    !(state.bills?.length) &&
+    !(state.transactions?.length);
+}
+
 export const DEMO_CATEGORIES = [
   ["food","Food & groceries",32000,"✿","#2f6b4f"],["home","Home & bills",22000,"■","#c97b4a"],
   ["travel","Travel & fuel",10000,"☀","#4a86c9"],["fun","Fun & days out",8000,"★","#c04a7a"],

@@ -636,3 +636,19 @@ details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
 .auth-card { width: 100%; max-width: 26rem; margin: 0; }
 .auth-card h1 { font-size: 1.6rem; margin: 0.8rem 0 0.3rem; }
 .auth-card .btn-block { margin-top: 0.6rem; }
+
+/* ---------- v13: account block always visible in sidebar ----------
+   The nav list scrolls on its own; Appearance and the account note
+   (Logged in as … / Log out) stay pinned at the sidebar bottom. */
+@media (min-width: 820px) {
+  .sidebar { overflow: hidden; }
+  .sidebar-nav {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    padding-right: 0.25rem; scrollbar-width: thin;
+  }
+  .sidebar-appearance { flex: none; }
+  .sidebar-note {
+    flex: none; margin-top: 0.75rem; padding-top: 0.75rem;
+    border-top: 1px solid var(--border); overflow-wrap: anywhere;
+  }
+}
