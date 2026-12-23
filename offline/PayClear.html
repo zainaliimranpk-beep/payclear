@@ -4264,10 +4264,10 @@ function renderMore() {
         <span id="net-status">${navigator.onLine ? "You are online right now." : "You are offline. Everything still works."}</span></p>
       <h3>Keyboard shortcuts (desktop)</h3>
       <ul class="shortcut-list">
-        <li><kbd>N</kbd> or <kbd>Ctrl</kbd>+<kbd>N</kbd> new spend</li>
-        <li><kbd>I</kbd> or <kbd>Ctrl</kbd>+<kbd>I</kbd> add income</li>
-        <li><kbd>1</kbd>–<kbd>4</kbd> or <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd> switch tabs</li>
-        <li><kbd>?</kbd> or <kbd>Ctrl</kbd>+<kbd>?</kbd> jump to this help</li>
+        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> new spend</li>
+        <li><kbd>Ctrl</kbd>+<kbd>I</kbd> add income</li>
+        <li><kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd> switch tabs</li>
+        <li><kbd>Ctrl</kbd>+<kbd>?</kbd> jump to this help</li>
       </ul>
       <button type="button" class="btn btn-ghost btn-block" data-action="reset-all">Erase everything and start again</button>
     ${foldClose()}`;
@@ -4907,8 +4907,8 @@ function bindForms() {
 document.addEventListener("keydown", (e) => {
   if (document.querySelector(".auth-gate")) return; // login screen is up
   const tag = (e.target.tagName || "").toLowerCase();
-  if (tag === "input" || tag === "select" || tag === "textarea" || e.metaKey || e.altKey) return;
-  // Plain key and Ctrl+key both work (e.g. N and Ctrl+N).
+  if (tag === "input" || tag === "select" || tag === "textarea" || e.metaKey || e.altKey || !e.ctrlKey) return;
+  // Shortcuts are Ctrl+key only (e.g. Ctrl+N); single keys do nothing.
   if ($("#sheet").open) return;
   const key = e.key.toLowerCase();
   if (key === "n") { e.preventDefault(); openSpent(); }
