@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  accountSpaceId, authGateDecision, decodeShare, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, decodeShare, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
   toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -961,6 +961,24 @@ check("fresh unset-up state is detected (no shortfall alarm)", () => {
   s.transactions = [{ id: "t", type: "expense", amountMinor: toMinor(1), date: todayISO() }];
   assert.equal(isFreshState(s), false);
   assert.equal(isFreshState(demoState()), false);
+});
+
+check("onboarding auto-shows once: seen/skipped/completed never re-show", () => {
+  const s = defaultState();
+  assert.equal(s.settings.onboardingSeen, false);
+  assert.equal(shouldShowOnboarding(s), true, "fresh account sees it once");
+  assert.equal(shouldShowOnboarding(s, true), false, "per-space seen flag (closed with ×/Esc)");
+  s.settings.onboardingSeen = true;
+  assert.equal(shouldShowOnboarding(s), false, "settings seen flag");
+  const skipped = defaultState(); skipped.onboarded = true;
+  assert.equal(shouldShowOnboarding(skipped), false, "skipped");
+  const done = defaultState(); done.onboarded = true; done.settings.onboardingSeen = true;
+  assert.equal(shouldShowOnboarding(done), false, "completed");
+  assert.equal(shouldShowOnboarding(demoState()), false, "demo unaffected");
+  // Seen flag survives a save/reload round-trip (parseBackup on load).
+  const reloaded = parseBackup(serializeBackup(s));
+  assert.equal(reloaded.settings.onboardingSeen, true);
+  assert.equal(shouldShowOnboarding(reloaded), false);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

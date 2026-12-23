@@ -81,6 +81,7 @@ export function defaultState() {
       customAccent: "",
       envelopeMode: "actual",
       name: "",
+      onboardingSeen: false,
     },
     account: {
       balanceMinor: 0,
@@ -120,6 +121,16 @@ export function isFreshState(state) {
     !(state.transactions?.length);
 }
 
+// The onboarding dialog ("Let us find your number") auto-shows once for a
+// fresh space. Seen (shown and closed any way), skipped and completed all
+// count: `onboarded` covers skip/complete, `settings.onboardingSeen` plus
+// the per-space localStorage flag cover simply closing it. Demo never
+// auto-shows it. Manual reopening ("Add my balance") is not gated by this.
+export function shouldShowOnboarding(state, seenFlag = false) {
+  return Boolean(state) && !state.settings?.demo && !state.onboarded &&
+    !state.settings?.onboardingSeen && !seenFlag;
+}
+
 export const DEMO_CATEGORIES = [
   ["food","Food & groceries",32000,"✿","#2f6b4f"],["home","Home & bills",22000,"■","#c97b4a"],
   ["travel","Travel & fuel",10000,"☀","#4a86c9"],["fun","Fun & days out",8000,"★","#c04a7a"],
@@ -136,6 +147,7 @@ export const DEMO_CATEGORIES = [
 export function demoState(today = todayISO()) {
   const s = defaultState();
   s.onboarded = true;
+  s.settings.onboardingSeen = true;
   s.settings.demo = true;
   s.settings.name = "Alex";
   s.settings.bufferMinor = 5000;

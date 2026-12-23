@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink,
+  accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, shareSummaryText, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -122,6 +122,25 @@ function friendlyDate(iso) {
 }
 
 async function save() { await storeSet("state", state); }
+
+/* Onboarding shows once per space. The seen flag lives in this space's
+   settings (IndexedDB state) and is mirrored in this space's localStorage
+   the moment the dialog is shown, so closing it with ×, Esc, Skip, submit
+   — or just leaving — never brings it back on the next login. Demo is
+   untouched. "Add my balance" can still reopen it by hand any time. */
+const onboardingSeenKey = () => `${KEY_PREFIX}onboarding-seen`;
+function hasSeenOnboarding() {
+  if (state.settings.onboardingSeen || state.onboarded) return true;
+  try { return localStorage.getItem(onboardingSeenKey()) === "1"; } catch { return false; }
+}
+function markOnboardingSeen() {
+  if (state.settings.demo || URL_PARAMS.get("demo") === "1") return;
+  state.settings.onboardingSeen = true;
+  try { localStorage.setItem(onboardingSeenKey(), "1"); } catch { /* settings flag still saves below */ }
+}
+function clearOnboardingSeen() {
+  try { localStorage.removeItem(onboardingSeenKey()); } catch { /* nothing to clear */ }
+}
 
 function announce(msg) { $("#live-region").textContent = msg; }
 
@@ -910,12 +929,23 @@ function openOnboarding() {
       <button type="button" class="btn btn-ghost btn-block" id="ob-skip">Skip for now</button>
     </div>
     <p class="hint">No bank connection. Your budget data stays on this device; only login details are stored online.</p>`);
+  // Seen counts from the moment it shows: persist per space now (localStorage
+  // mirror), and save the settings flag however the dialog is closed
+  // (×, Esc, Skip, submit, or via the guide). It never auto-shows again.
+  markOnboardingSeen();
+  const sheetEl = $("#sheet");
+  const persistSeenOnClose = () => {
+    sheetEl.removeEventListener("close", persistSeenOnClose);
+    if (!state.settings.demo) { markOnboardingSeen(); save(); }
+  };
+  sheetEl.addEventListener("close", persistSeenOnClose);
   $("#onboard-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     closeSheet();
     await mutate("Here is your number.", (s) => {
       s.onboarded = true;
+      s.settings.onboardingSeen = true;
       s.settings.demo = false;
       s.settings.name = String(fd.get("name") || "").trim() || knownName;
       s.account.balanceMinor = toMinor(fd.get("balance") || 0);
@@ -937,7 +967,7 @@ function openOnboarding() {
   $("#ob-guide").addEventListener("click", openGuide);
   $("#ob-skip").addEventListener("click", async () => {
     closeSheet();
-    await mutate("No problem. Add numbers whenever you are ready.", (s) => { s.onboarded = true; if (knownName && !s.settings.name) s.settings.name = knownName; });
+    await mutate("No problem. Add numbers whenever you are ready.", (s) => { s.onboarded = true; s.settings.onboardingSeen = true; if (knownName && !s.settings.name) s.settings.name = knownName; });
   });
   $("#ob-demo").addEventListener("click", async () => {
     closeSheet();
@@ -2490,6 +2520,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "reset-all") {
     if (window.confirm("Erase all PayClear data on this device? Export a backup first if you want to keep it.")) {
       undoStack = [];
+      clearOnboardingSeen();
       state = defaultState();
       await save(); setView("today"); render(); openOnboarding();
     }
@@ -2966,6 +2997,10 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
     }
   }
   if (accountUser && accountUser.name && !state.settings.name) state.settings.name = accountUser.name;
+  // Anyone who already skipped/completed onboarding has seen it: record that
+  // in this space so the dialog can never come back on a later login.
+  if (state.onboarded) markOnboardingSeen();
+  else if (hasSeenOnboarding()) state.settings.onboardingSeen = true;
   envelopeMode = state.settings.envelopeMode === "budgeted" ? "budgeted" : "actual";
   state.account.lastSeenAt = todayISO();
   await save();
@@ -3008,7 +3043,7 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
       `<p>${esc(shareError.message)}</p>
        <button type="button" class="btn btn-soft btn-block" data-action="close-sheet">Okay</button>`);
   }
-  else if (!state.onboarded) openOnboarding();
+  else if (shouldShowOnboarding(state, hasSeenOnboarding())) openOnboarding();
   else if (params.get("action") === "spent") openSpent();
   else if (params.get("action") === "income") openIncome();
   if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
