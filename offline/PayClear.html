@@ -534,6 +534,109 @@ span.cal-item, .cal-more { pointer-events: none; }
 }
 @media print { .sidebar { display: none !important; } .app-shell { display: block; } }
 
+/* ---------- v7: decluttered pages, folds, theme swatches ---------- */
+/* One main thing per page, generous breathing room. */
+.tab-panel { display: grid; gap: 1.25rem; align-content: start; }
+.tab-panel .card { margin-bottom: 0; }
+.tab-panel .action-pair { margin-bottom: 0; }
+.greeting { margin: 0; }
+.card { padding: 1.5rem; }
+.view-head h1 { margin: 0; font-size: 1.7rem; letter-spacing: -0.02em; }
+.view-head p { margin: 0.3rem 0 0; color: var(--muted); max-width: 42rem; }
+.subnav-slot { display: grid; gap: 0.9rem; }
+.subnav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.35rem; margin: 0; scrollbar-width: thin; }
+.subnav .chip { flex: none; min-height: 2.75rem; padding: 0.45rem 1rem; }
+.menu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem; }
+.menu-card {
+  display: flex; align-items: center; gap: 1rem; text-align: left; cursor: pointer;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.25rem; font: inherit; min-height: 5.5rem;
+  box-shadow: var(--shadow);
+}
+.menu-card:hover { background: var(--surface-2); }
+.menu-text { flex: 1; display: grid; gap: 0.2rem; }
+.menu-text strong { font-size: 1.15rem; }
+.menu-text span { color: var(--muted); }
+.menu-chevron { font-size: 1.8rem; color: var(--muted); line-height: 1; }
+
+/* Collapsible sections */
+.fold-card { padding: 0; overflow: hidden; }
+.fold-summary {
+  display: flex; align-items: center; gap: 1rem; cursor: pointer; list-style: none;
+  padding: 1.25rem 1.5rem; min-height: 3.5rem;
+}
+.fold-summary::-webkit-details-marker { display: none; }
+.fold-head { flex: 1; display: grid; gap: 0.1rem; min-width: 0; }
+.fold-title { font-size: 1.25rem; font-weight: 800; }
+.fold-hint { color: var(--muted); font-weight: 500; font-size: 0.95rem; }
+.fold-chevron { font-size: 1.7rem; line-height: 1; color: var(--muted); transition: transform 0.2s ease; flex: none; }
+details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
+.fold-body { padding: 0 1.5rem 1.5rem; }
+.fold-inner { border-top: 1px dashed var(--border); margin-top: 1rem; }
+.fold-inner > .fold-summary { padding: 0.9rem 0.25rem; min-height: 3rem; }
+.fold-inner .fold-title { font-size: 1.05rem; }
+.fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+
+/* Theme swatches */
+.swatch-row { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 0.75rem 0; }
+.swatch {
+  width: 3rem; height: 3rem; border-radius: 50%; cursor: pointer; flex: none;
+  border: 2px solid var(--border);
+  background: linear-gradient(135deg, var(--swatch) 55%, var(--swatch-soft) 55%);
+}
+.swatch:hover { transform: scale(1.06); }
+.swatch[aria-pressed="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--swatch);
+}
+.mode-chips .chip { min-height: 2.75rem; padding: 0.45rem 1rem; }
+
+/* Sidebar groups, pages and appearance footer */
+.side-group {
+  margin: 1rem 0 0.25rem; padding: 0 0.9rem; color: var(--muted);
+  font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.side-page {
+  display: block; width: 100%; min-height: 2.9rem; text-align: left;
+  padding: 0.55rem 0.9rem; border: none; border-radius: 12px;
+  background: none; font: inherit; font-weight: 650; color: var(--ink); cursor: pointer;
+}
+.side-page:hover, .side-page:focus-visible { background: var(--surface-2); }
+.side-page.is-active { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.sidebar-appearance { border-top: 1px solid var(--border); padding-top: 0.9rem; margin-top: 0.75rem; }
+.sidebar-appearance-label { margin: 0; font-weight: 800; }
+.sidebar-appearance .swatch-row { gap: 0.5rem; margin: 0.6rem 0; }
+.sidebar-appearance .swatch { width: 2.4rem; height: 2.4rem; }
+.sidebar-appearance .mode-chips { margin: 0; }
+.sidebar-appearance .mode-chips .chip { min-height: 2.5rem; padding: 0.35rem 0.75rem; font-size: 0.92rem; }
+.sidebar-note { margin-top: 1rem; }
+
+@media (min-width: 820px) {
+  .content .main { padding: 1.75rem 2rem 3.5rem; }
+  .card { padding: 1.75rem; }
+  .fold-card { padding: 0; }
+  .fold-summary { padding: 1.4rem 1.75rem; }
+  .fold-body { padding: 0 1.75rem 1.75rem; }
+  .fold-inner > .fold-summary { padding: 0.9rem 0.25rem; }
+  .fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+}
+@media (max-width: 560px) {
+  .tab-panel { gap: 1rem; }
+  .card { padding: 1.15rem; }
+  .fold-card { padding: 0; }
+  .fold-summary { padding: 1.1rem 1.15rem; }
+  .fold-body { padding: 0 1.15rem 1.15rem; }
+  .fold-inner > .fold-summary { padding: 0.9rem 0.25rem; }
+  .fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+  .menu-grid { grid-template-columns: 1fr; }
+  .view-head h1 { font-size: 1.45rem; }
+}
+@media print {
+  .sidebar, .subnav-slot, .menu-grid { display: none !important; }
+  .tab-panel { display: block; }
+  .tab-panel > * { display: block !important; margin-bottom: 1rem; }
+}
+
 </style>
 </head>
 <body>
@@ -548,21 +651,26 @@ span.cal-item, .cal-more { pointer-events: none; }
       <button type="button" class="btn btn-block sidebar-add" data-action="open-track"
         aria-label="Add an entry: spending, income, bill, savings, or debt payment">+ Add</button>
       <nav class="sidebar-nav" aria-label="Main">
-        <button type="button" class="tab-btn side-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
-        <button type="button" class="tab-btn side-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="calendar-card">Calendar</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="envelopes-card">Envelopes</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="bills-card">Bills</button>
-        <button type="button" class="tab-btn side-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="savings-card">Savings</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="debt-card">Debt</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="life-goals-card">Everyday goals</button>
-        <button type="button" class="tab-btn side-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="setup-card">Guided setup</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="history-card">History</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="yearly-card">Yearly review</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="settings-card">Settings</button>
+        <button type="button" class="tab-btn side-btn is-active" data-view="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+        <p class="side-group">Plan</p>
+        <button type="button" class="side-page" data-view="month">Month</button>
+        <button type="button" class="side-page" data-view="envelopes">Envelopes</button>
+        <button type="button" class="side-page" data-view="calendar">Calendar</button>
+        <button type="button" class="side-page" data-view="bills">Bills</button>
+        <p class="side-group">Goals</p>
+        <button type="button" class="side-page" data-view="savings">Savings</button>
+        <button type="button" class="side-page" data-view="debt">Debt</button>
+        <button type="button" class="side-page" data-view="everyday">Everyday goals</button>
+        <button type="button" class="side-page" data-view="pause">Pause list</button>
+        <p class="side-group">More</p>
+        <button type="button" class="side-page" data-view="setup">Guided setup</button>
+        <button type="button" class="side-page" data-view="history">History</button>
+        <button type="button" class="side-page" data-view="yearly">Yearly review</button>
+        <button type="button" class="side-page" data-view="settings">Appearance &amp; settings</button>
+        <button type="button" class="side-page" data-view="space">Backup &amp; your link</button>
+        <button type="button" class="side-page" data-view="about">About &amp; help</button>
       </nav>
+      <div class="sidebar-appearance" id="sidebar-appearance"></div>
       <p class="sidebar-note">No account. No bank link.<br>Your numbers stay on this device.</p>
     </aside>
 
@@ -596,10 +704,10 @@ span.cal-item, .cal-more { pointer-events: none; }
   </button>
 
   <nav class="tab-bar" aria-label="Main">
-    <button type="button" class="tab-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
-    <button type="button" class="tab-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
-    <button type="button" class="tab-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
-    <button type="button" class="tab-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
+    <button type="button" class="tab-btn is-active" data-view="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+    <button type="button" class="tab-btn" data-view="plan-home"><span aria-hidden="true">☰</span>Plan</button>
+    <button type="button" class="tab-btn" data-view="goals-home"><span aria-hidden="true">♥</span>Goals</button>
+    <button type="button" class="tab-btn" data-view="more-home"><span aria-hidden="true">…</span>More</button>
   </nav>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
@@ -1327,13 +1435,14 @@ const CURRENCIES = [
   ["TRY","₺","Turkish lira"],["BRL","R$","Brazilian real"],["MXN","$","Mexican peso"],["EGP","E£","Egyptian pound"],
 ].map(([code, symbol, name]) => ({ code, symbol, name }));
 
-// Five original cozy palettes. Each sets the CSS custom properties the UI uses.
+// Five original cozy palettes. Each sets the CSS custom properties the UI uses,
+// in light (vars) and dark (darkVars), so switching shows in both modes.
 const COLOR_THEMES = {
-  garden: { label: "Garden cream", vars: { "--bg":"#f7f0e3","--bg-soft":"#f1e6d2","--surface":"#fffaf1","--surface-2":"#fdf3e0","--ink":"#22362b","--muted":"#52665a","--accent":"#2f6b4f","--accent-soft":"#dcecdf","--peach":"#f4cf9f","--border":"#ddcfb4" } },
-  peach: { label: "Peach morning", vars: { "--bg":"#fdf1e7","--bg-soft":"#f9e2d0","--surface":"#fffaf4","--surface-2":"#fdeede","--ink":"#3d2a1e","--muted":"#7a5f4d","--accent":"#b05c2e","--accent-soft":"#f6ddc8","--peach":"#f2b98a","--border":"#eccdb2" } },
-  lilac: { label: "Soft lilac", vars: { "--bg":"#f3eff8","--bg-soft":"#e6ddf2","--surface":"#fcfaff","--surface-2":"#efe8f8","--ink":"#2e2742","--muted":"#5f5675","--accent":"#6b4f9e","--accent-soft":"#e2d7f2","--peach":"#e8c8e0","--border":"#d5c8e8" } },
-  seaside: { label: "Quiet seaside", vars: { "--bg":"#edf4f4","--bg-soft":"#d9e9e9","--surface":"#f8fcfc","--surface-2":"#e6f1f1","--ink":"#1e3336","--muted":"#4d666a","--accent":"#2e6b7a","--accent-soft":"#d2e6e6","--peach":"#f0d3a3","--border":"#bfd9d9" } },
-  rose: { label: "Rose paper", vars: { "--bg":"#faf0f1","--bg-soft":"#f3dde0","--surface":"#fffafa","--surface-2":"#f9e8ea","--ink":"#3d2429","--muted":"#77555e","--accent":"#9e4a5c","--accent-soft":"#f2d7dc","--peach":"#f2c9a3","--border":"#e8c8ce" } },
+  garden: { label: "Garden cream", vars: { "--bg":"#f7f0e3","--bg-soft":"#f1e6d2","--surface":"#fffaf1","--surface-2":"#fdf3e0","--ink":"#22362b","--muted":"#52665a","--accent":"#2f6b4f","--accent-soft":"#dcecdf","--peach":"#f4cf9f","--border":"#ddcfb4" } , darkVars: { "--bg":"#16211b","--bg-soft":"#1b2a21","--surface":"#213129","--surface-2":"#273a30","--ink":"#f4ecd9","--muted":"#c3cdbd","--accent":"#8fd0ae","--accent-ink":"#10231a","--accent-soft":"#2c4638","--peach":"#e8b87d","--border":"#3a4f42" } },
+  peach: { label: "Peach morning", vars: { "--bg":"#fdf1e7","--bg-soft":"#f9e2d0","--surface":"#fffaf4","--surface-2":"#fdeede","--ink":"#3d2a1e","--muted":"#7a5f4d","--accent":"#b05c2e","--accent-soft":"#f6ddc8","--peach":"#f2b98a","--border":"#eccdb2" } , darkVars: { "--bg":"#241812","--bg-soft":"#2e2016","--surface":"#33241a","--surface-2":"#3d2b1f","--ink":"#f7e8d8","--muted":"#d8bda6","--accent":"#f0a56e","--accent-ink":"#331d0c","--accent-soft":"#4a3220","--peach":"#e8a87d","--border":"#543d2c" } },
+  lilac: { label: "Soft lilac", vars: { "--bg":"#f3eff8","--bg-soft":"#e6ddf2","--surface":"#fcfaff","--surface-2":"#efe8f8","--ink":"#2e2742","--muted":"#5f5675","--accent":"#6b4f9e","--accent-soft":"#e2d7f2","--peach":"#e8c8e0","--border":"#d5c8e8" } , darkVars: { "--bg":"#1d1929","--bg-soft":"#262038","--surface":"#2a2438","--surface-2":"#332b47","--ink":"#efe9fa","--muted":"#c6bce0","--accent":"#c4aef0","--accent-ink":"#241a3d","--accent-soft":"#3b3157","--peach":"#e0b8dd","--border":"#463c63" } },
+  seaside: { label: "Quiet seaside", vars: { "--bg":"#edf4f4","--bg-soft":"#d9e9e9","--surface":"#f8fcfc","--surface-2":"#e6f1f1","--ink":"#1e3336","--muted":"#4d666a","--accent":"#2e6b7a","--accent-soft":"#d2e6e6","--peach":"#f0d3a3","--border":"#bfd9d9" } , darkVars: { "--bg":"#122226","--bg-soft":"#183035","--surface":"#1c3034","--surface-2":"#234046","--ink":"#e4f2f2","--muted":"#b3cccc","--accent":"#8fd0d8","--accent-ink":"#0e2a2e","--accent-soft":"#27484e","--peach":"#e8c48d","--border":"#33555c" } },
+  rose: { label: "Rose paper", vars: { "--bg":"#faf0f1","--bg-soft":"#f3dde0","--surface":"#fffafa","--surface-2":"#f9e8ea","--ink":"#3d2429","--muted":"#77555e","--accent":"#9e4a5c","--accent-soft":"#f2d7dc","--peach":"#f2c9a3","--border":"#e8c8ce" } , darkVars: { "--bg":"#26181c","--bg-soft":"#302024","--surface":"#352127","--surface-2":"#402931","--ink":"#f9e8ea","--muted":"#dcbcc2","--accent":"#f0a8b8","--accent-ink":"#38161f","--accent-soft":"#4d2f38","--peach":"#eec39a","--border":"#563a42" } },
 };
 
 function monthPrefixOf(iso) { return String(iso).slice(0, 7); }
@@ -1987,6 +2096,144 @@ function emptyState(text) {
 }
 const catLabel = (c) => `${c.icon || "●"} ${c.name}`;
 
+/* ---------- declutter: collapsible sections ---------- */
+// Secondary sections live in closed-by-default expanders so each page leads
+// with what matters. Open state survives re-renders; sidebar shortcuts open
+// the section they jump to. Opening/closing is view-only (free in demo).
+const openFolds = new Set();
+const closedFolds = new Set();
+function foldOpen(id, title, hint = "", defaultOpen = false, card = true) {
+  const open = openFolds.has(id) || (defaultOpen && !closedFolds.has(id));
+  return `<details class="${card ? "card fold-card" : "fold-inner"}" id="${id}" data-fold="${id}"${open ? " open" : ""}>
+    <summary class="fold-summary"><span class="fold-head"><span class="fold-title">${title}</span>${hint ? `<span class="fold-hint">${hint}</span>` : ""}</span><span class="fold-chevron" aria-hidden="true">›</span></summary>
+    <div class="fold-body">`;
+}
+const foldClose = () => `</div></details>`;
+function viewHead(title, sub) {
+  return `<div class="view-head"><h1>${title}</h1><p>${sub}</p></div>`;
+}
+document.addEventListener("toggle", (e) => {
+  const d = e.target;
+  if (d && d.dataset && d.dataset.fold) {
+    if (d.open) { openFolds.add(d.dataset.fold); closedFolds.delete(d.dataset.fold); }
+    else { closedFolds.add(d.dataset.fold); openFolds.delete(d.dataset.fold); }
+  }
+}, true);
+
+/* ---------- pages: one section per page, grouped plainly ---------- */
+// Sidebar/bottom-bar items are real pages. Each page shows one main section
+// (plus a tucked-away extra where it belongs), so nothing dumps everything
+// at once. Group "home" pages are simple menus, mainly for phones.
+const GROUPS = {
+  plan: { label: "Plan", home: "plan-home",
+    help: "Your money for the month. Pick one page — each shows one thing.",
+    pages: [
+      ["month", "Month", "Income, spending and charts for the month"],
+      ["envelopes", "Envelopes", "A budget envelope for each category"],
+      ["calendar", "Calendar", "Bills and paydays on a calendar"],
+      ["bills", "Bills", "All your bills and reminders"],
+    ] },
+  goals: { label: "Goals", home: "goals-home",
+    help: "Saving up and paying down, one page at a time.",
+    pages: [
+      ["savings", "Savings", "Funds you are building up"],
+      ["debt", "Debt", "Balances, minimums and payoff order"],
+      ["everyday", "Everyday goals", "Small steady goals, money or not"],
+      ["pause", "Pause list", "Park a buy for 24 hours, then decide"],
+    ] },
+  more: { label: "More", home: "more-home",
+    help: "Setup, history, colours and settings.",
+    pages: [
+      ["setup", "Guided setup", "Eight small steps to get set up"],
+      ["history", "History", "Search and fix any entry"],
+      ["yearly", "Yearly review", "The year at a glance"],
+      ["settings", "Appearance & settings", "Colour themes, dark mode and money settings"],
+      ["space", "Backup & your link", "Backups, your personal link and the demo"],
+      ["about", "About & help", "Privacy, installing and shortcuts"],
+    ] },
+};
+const VIEWS = {
+  today: { tab: "today", sections: null },
+  "plan-home": { tab: "plan", sections: [] },
+  month: { tab: "plan", sections: ["dashboard-card", "spending-card"] },
+  envelopes: { tab: "plan", sections: ["envelopes-card"] },
+  calendar: { tab: "plan", sections: ["calendar-card"] },
+  bills: { tab: "plan", sections: ["bills-card", "plan-card"] },
+  "goals-home": { tab: "goals", sections: [] },
+  savings: { tab: "goals", sections: ["savings-card"] },
+  debt: { tab: "goals", sections: ["debt-card"] },
+  everyday: { tab: "goals", sections: ["life-goals-card"] },
+  pause: { tab: "goals", sections: ["pause-card"] },
+  "more-home": { tab: "more", sections: [] },
+  setup: { tab: "more", sections: ["setup-card", "insights-card"] },
+  history: { tab: "more", sections: ["history-card"] },
+  yearly: { tab: "more", sections: ["yearly-card"] },
+  settings: { tab: "more", sections: ["appearance-card", "settings-card"] },
+  space: { tab: "more", sections: ["backup-card", "personal-card", "demo-card"] },
+  about: { tab: "more", sections: ["about-card"] },
+};
+const SECTION_VIEW = {
+  "dashboard-card": "month", "spending-card": "month", "envelopes-card": "envelopes",
+  "calendar-card": "calendar", "bills-card": "bills", "plan-card": "bills",
+  "savings-card": "savings", "debt-card": "debt", "life-goals-card": "everyday",
+  "pause-card": "pause", "setup-card": "setup", "insights-card": "setup",
+  "history-card": "history", "yearly-card": "yearly", "appearance-card": "settings",
+  "settings-card": "settings", "backup-card": "space", "personal-card": "space",
+  "demo-card": "space", "about-card": "about",
+};
+let currentView = "today";
+function pageLabel(view) {
+  for (const g of Object.values(GROUPS)) {
+    const page = g.pages.find(([id]) => id === view);
+    if (page) return page[1];
+  }
+  return "Today";
+}
+function setView(view) {
+  if (!VIEWS[view]) view = "today";
+  currentView = view;
+  currentTab = VIEWS[view].tab;
+  const first = (VIEWS[view].sections || [])[0];
+  if (first) { openFolds.add(first); closedFolds.delete(first); }
+}
+function applyView() {
+  const view = VIEWS[currentView] || VIEWS.today;
+  currentTab = view.tab;
+  ["today", "plan", "goals", "more"].forEach((t) => { $(`#tab-${t}`).hidden = t !== currentTab; });
+  document.querySelectorAll(".subnav-slot").forEach((slot) => {
+    const group = GROUPS[slot.dataset.group];
+    if (!group) return;
+    const isHome = currentView === group.home;
+    slot.innerHTML = `
+      <div class="view-head"><h1>${isHome ? group.label : pageLabel(currentView)}</h1>
+      <p>${isHome ? group.help : (group.pages.find(([id]) => id === currentView)?.[2] || group.help)}</p></div>
+      <div class="chips subnav" role="group" aria-label="${group.label} pages">
+        <button type="button" class="chip" data-action="goto-view" data-value="${group.home}" aria-pressed="${isHome}">All</button>
+        ${group.pages.map(([id, label]) =>
+          `<button type="button" class="chip" data-action="goto-view" data-value="${id}" aria-pressed="${currentView === id}">${label}</button>`).join("")}
+      </div>
+      ${isHome ? `<div class="menu-grid">${group.pages.map(([id, label, desc]) =>
+        `<button type="button" class="menu-card" data-action="goto-view" data-value="${id}">
+          <span class="menu-text"><strong>${label}</strong><span>${desc}</span></span>
+          <span class="menu-chevron" aria-hidden="true">›</span></button>`).join("")}</div>` : ""}`;
+  });
+  const panel = $(`#tab-${currentTab}`);
+  if (panel) {
+    [...panel.children].forEach((child) => {
+      child.hidden = view.sections
+        ? !(child.classList.contains("subnav-slot") || view.sections.includes(child.id))
+        : false;
+    });
+  }
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    const active = btn.dataset.view === currentView ||
+      (btn.classList.contains("tab-btn") && VIEWS[btn.dataset.view]?.tab === currentTab);
+    btn.classList.toggle("is-active", active);
+    if (btn.dataset.view === currentView) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+}
+
 /* ---------- sheets (dialogs) ---------- */
 function openSheet(title, html) {
   $("#sheet-title").textContent = title;
@@ -2629,9 +2876,7 @@ function renderToday() {
       <button type="button" class="btn btn-big btn-soft" data-action="open-income">+ Income</button>
     </div>
 
-    <section class="card" aria-label="What if simulator">
-      <h2>What if…?</h2>
-      <p class="muted">Try a spend here first. Nothing is saved.</p>
+    ${foldOpen("whatif-card", "What if…?", "Try a spend here first — nothing is saved")}
       <label class="field" for="whatif-range">If I spend <strong id="whatif-amount">${money(whatIfMinor)}</strong> today</label>
       <input id="whatif-range" type="range" min="0" max="${Math.max(10000, Math.abs(r.safeMinor))}" step="100" value="${whatIfMinor}"
              aria-describedby="whatif-result">
@@ -2643,7 +2888,7 @@ function renderToday() {
       <div class="chips">
         ${[1000, 2500, 5000, 10000].map((v) => `<button type="button" class="chip" data-action="whatif-set" data-value="${v}" aria-pressed="${whatIfMinor === v}">${money(v)}</button>`).join("")}
       </div>
-    </section>
+    ${foldClose()}
 
     ${pauseDue.length ? `<section class="card" aria-label="Pause list check-in">
       <h2>Still want it?</h2>
@@ -2668,8 +2913,7 @@ function renderToday() {
       : emptyState("No unpaid bills. Nice and clear.")}
     </section>
 
-    <section class="card" aria-label="Coming up">
-      <h2>Coming up</h2>
+    ${foldOpen("coming-up-card", "Coming up", "The next 30 days at a glance")}
       ${timeline.length ? `<ol class="timeline">${timeline.map((item) => `
         <li class="timeline-item kind-${item.kind}">
           <span class="timeline-dot" aria-hidden="true"></span>
@@ -2678,7 +2922,7 @@ function renderToday() {
           <span class="amount">${item.kind === "payday" && item.amountMinor ? "+" : ""}${item.amountMinor ? money(item.amountMinor) : ""}</span>
         </li>`).join("")}</ol>`
       : emptyState("Nothing coming up in the next 30 days.")}
-    </section>
+    ${foldClose()}
 
     <p style="text-align:center"><button type="button" class="link-btn" data-action="open-catchup">Missed a few days? Catch me up</button></p>`;
 
@@ -2734,7 +2978,7 @@ function renderDashboard() {
     return `${color} ${start.toFixed(1)}deg ${((acc / allocTotal) * 360).toFixed(1)}deg`;
   }).join(", ") : "var(--bg-soft) 0deg 360deg";
   const kpi = (label, value, sub) => `<div class="insight"><span>${label}</span><strong>${money(value)}</strong><small>${sub}</small></div>`;
-  return `<section class="card" aria-label="Month at a glance">
+  return `<section class="card" id="dashboard-card" aria-label="Month at a glance">
     <h2>Month at a glance</h2>
     ${monthPills(viewMonth, "view")}
     <div class="insight-grid kpi-grid">
@@ -2745,6 +2989,7 @@ function renderDashboard() {
       ${kpi("Left to spend", sum.leftMinor, "income minus outgoings")}
       ${kpi("Current balance", sum.balanceMinor, "right now")}
     </div>
+    ${foldOpen("dashboard-detail", "Charts & month notes", "Planned vs actual, where it went, and your notes", false, false)}
     <h3>Planned vs actual</h3>
     ${rows.length ? rows.map(({ c, planned, actual }) => `
       <div class="paired">
@@ -2766,6 +3011,7 @@ function renderDashboard() {
       <textarea id="month-note" name="note" rows="3" placeholder="Anything to remember about this month?">${esc(state.monthNotes[viewMonth] || "")}</textarea>
       <p><button class="btn btn-soft btn-block" type="submit">Save note</button></p>
     </form>
+    ${foldClose()}
   </section>`;
 }
 
@@ -2798,6 +3044,7 @@ function renderEnvelopes() {
         <div class="bar" role="img" aria-label="${esc(src.name)} ${pct} percent received"><i style="width:${pct}%"></i></div>
       </div>`;
     }).join("") : '<p class="empty">No income sources yet. Add one below.</p>'}
+    ${foldOpen("add-source", "Add an income source", "", false, false)}
     <form id="income-source-form">
       <div class="two-col">
         <div><label class="field" for="src-name">New income source</label><input id="src-name" name="name" placeholder="e.g. Main pay"></div>
@@ -2805,6 +3052,7 @@ function renderEnvelopes() {
       </div>
       <p><button class="btn btn-ghost btn-block" type="submit">Add income source</button></p>
     </form>
+    ${foldClose()}
     <h3>Category envelopes</h3>
     <div class="envelope-grid">
     ${state.categories.map((c) => {
@@ -2839,8 +3087,8 @@ function renderEnvelopes() {
       </article>`;
     }).join("")}
     </div>
+    ${foldOpen("new-envelope", "New envelope", "Add a category with its own budget", false, false)}
     <form id="new-envelope-form">
-      <h3>New envelope</h3>
       <div class="two-col">
         <div><label class="field" for="env-name">Name</label><input id="env-name" name="name" placeholder="e.g. Kids"></div>
         <div><label class="field" for="env-limit">Monthly budget</label><input id="env-limit" name="limit" type="number" inputmode="decimal" min="0" step="0.01"></div>
@@ -2851,6 +3099,7 @@ function renderEnvelopes() {
       </div>
       <p><button class="btn btn-soft btn-block" type="submit">Add envelope</button></p>
     </form>
+    ${foldClose()}
   </section>`;
 }
 
@@ -2895,12 +3144,14 @@ function renderCalendar() {
         <strong>${money(ct.scheduledOutMinor)} out</strong>
         <small>${ct.count} scheduled item${ct.count === 1 ? "" : "s"}${ct.scheduledIncomeMinor ? ` · ${money(ct.scheduledIncomeMinor)} income expected` : ""}</small>
       </div>
+      ${foldOpen("cal-totals", "Weekly totals & legend", "", false, false)}
       <ul class="week-totals">${ct.weeks.map((w) =>
         `<li><span>Week ${w.week}</span><strong>${money(w.outMinor)} out</strong>${w.incomeMinor ? `<small>${money(w.incomeMinor)} in</small>` : ""}</li>`).join("")}</ul>`; })()}
     <ul class="legend cal-legend">
       ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label}</li>`).join("")}
     </ul>
+    ${foldClose()}
     <p class="hint">Tap any date to select it and see that day below. Tap an entry to edit, mark done, or delete it.</p>
     <div class="cal-selected-day" aria-live="polite">
       <h3>${selectedLabel}${selectedCalendarDate === todayISO() ? " · today" : ""}</h3>
@@ -2920,7 +3171,7 @@ function renderCalendar() {
         <button type="button" class="btn btn-big btn-soft" data-action="cal-add" data-value="${selectedCalendarDate}">Add calendar entry</button>
       </div>
     </div>
-    <h3>Coming up</h3>
+    ${foldOpen("cal-coming-up", "Coming up", "Next 30 days on the calendar", false, false)}
     ${upcoming.length ? upcoming.map((item) => `
       <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
         <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
@@ -2930,6 +3181,7 @@ function renderCalendar() {
         : item.source === "bill" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${item.id}">Paid</button>`
         : item.source === "debt" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${item.id}">Pay minimum</button>` : ""}
       </div>`).join("") : emptyState("Nothing on the calendar in the next 30 days.")}
+    ${foldClose()}
   </section>`;
 }
 
@@ -2937,8 +3189,7 @@ function renderLifeGoals() {
   const counts = { "not-started": 0, "in-progress": 0, done: 0 };
   for (const g of state.lifeGoals) counts[g.status] = (counts[g.status] || 0) + 1;
   const label = { "not-started": "Not started", "in-progress": "In progress", done: "Done" };
-  return `<section class="card" id="life-goals-card" aria-label="Everyday goals">
-    <h2>Everyday goals</h2>
+  return `${foldOpen("life-goals-card", "Everyday goals", "Small steady things — money or not", true)}
     <p class="muted">Small things that make life feel steadier. Some may have a money side, most need none.
       ${counts["not-started"]} not started · ${counts["in-progress"]} in progress · ${counts.done} done.
       ${lifeGoalMonthlyTotal(state) ? `Monthly contributions across goals: <strong>${money(lifeGoalMonthlyTotal(state))}</strong>.` : ""}</p>
@@ -2953,8 +3204,8 @@ function renderLifeGoals() {
         <button type="button" class="btn btn-small btn-ghost" data-action="edit-life-goal" data-id="${g.id}">Edit</button>
         <button type="button" class="btn btn-small btn-ghost" data-action="delete-life-goal" data-id="${g.id}">Delete</button>
       </div>`).join("") : emptyState("No everyday goals yet. One small one is plenty.")}
+    ${foldOpen("add-life-goal", "Add a goal", "", false, false)}
     <form id="life-goal-form">
-      <h3>Add a goal</h3>
       <label class="field" for="life-title">Goal</label>
       <input id="life-title" name="title" required placeholder="e.g. Walk after dinner">
       <div class="two-col">
@@ -2965,7 +3216,8 @@ function renderLifeGoals() {
       </div>
       <p><button class="btn btn-soft btn-block" type="submit">Add goal</button></p>
     </form>
-  </section>`;
+    ${foldClose()}
+  ${foldClose()}`;
 }
 
 /* ---------- Plan ---------- */
@@ -2977,11 +3229,11 @@ function renderPlan() {
   const sortedBills = [...state.bills].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   $("#tab-plan").innerHTML = `
+    <div class="subnav-slot" data-group="plan"></div>
     ${renderDashboard()}
     ${renderEnvelopes()}
     ${renderCalendar()}
-    <section class="card" id="plan-card">
-      <h2>Your plan until payday</h2>
+    ${foldOpen("plan-card", "Your plan until payday", "Balance, buffer and payday settings")}
       <div class="row"><span class="grow">Balance</span><span class="amount">${money(r.balanceMinor)}</span></div>
       <div class="row"><span class="grow">Bills before payday</span><span class="amount">− ${money(r.billsMinor)}</span></div>
       <div class="row"><span class="grow">Planned savings</span><span class="amount">− ${money(r.savingsMinor)}</span></div>
@@ -3014,10 +3266,9 @@ function renderPlan() {
         </div>
         <p><button class="btn btn-block" type="submit">Update plan</button></p>
       </form>
-    </section>
+    ${foldClose()}
 
-    <section class="card" id="bills-card">
-      <h2>Bills</h2>
+    ${foldOpen("bills-card", "Bills", "All bills, repeats and reminders", true)}
       ${sortedBills.length ? sortedBills.map((b) => `
         <div class="row">
           <span class="grow"><strong>${esc(b.name)}</strong> · ${money(b.amountMinor)}<br>
@@ -3040,10 +3291,9 @@ function renderPlan() {
         <p><button class="btn btn-soft btn-block" type="submit">Add bill</button></p>
       </form>
       <button type="button" class="btn btn-ghost btn-block" data-action="export-ics">Download bill reminders (.ics)</button>
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>Spending this month</h2>
+    ${foldOpen("spending-card", "Spending this month", "Budget vs actual, charts and templates")}
       <p class="muted">Budget vs actual${state.settings.rollover ? ", with unspent limit rolled over from last month" : ""}.</p>
       ${state.categories.map((c) => {
         const actual = actuals[c.id] || 0;
@@ -3136,7 +3386,7 @@ function renderPlan() {
       </form>
       <button type="button" class="btn btn-ghost btn-block" data-action="close-month">Close this month (save snapshot)</button>
       ${state.monthSnapshots.length ? `<p class="hint">Saved months: ${state.monthSnapshots.map((m) => esc(m.month)).join(", ")}</p>` : ""}
-    </section>`;
+    ${foldClose()}`;
 }
 
 /* ---------- Goals ---------- */
@@ -3146,7 +3396,7 @@ function renderGoals() {
   const totalTarget = state.goals.reduce((a, g) => a + (g.targetMinor || 0), 0);
   const totalDebt = state.debts.reduce((a, d) => a + (d.balanceMinor || 0), 0);
   $("#tab-goals").innerHTML = `
-    ${renderLifeGoals()}
+    <div class="subnav-slot" data-group="goals"></div>
     <section class="card" id="savings-card">
       <h2>Savings funds</h2>
       <p class="muted">${money(totalSaved)} saved${totalTarget ? ` of ${money(totalTarget)} across ${state.goals.length} fund${state.goals.length === 1 ? "" : "s"}` : ""}.</p>
@@ -3188,8 +3438,8 @@ function renderGoals() {
           </div>
         </div>`;
       }).join("") : emptyState("No savings fund yet. A small one is a great start.")}
+      ${foldOpen("add-fund", "Add a savings fund", "", false, false)}
       <form id="goal-form">
-        <h3>Add a savings fund</h3>
         <div class="two-col">
           <div><label class="field" for="goal-name">Name</label><input id="goal-name" name="name" required placeholder="e.g. Calm cushion"></div>
           <div><label class="field" for="goal-target">Target</label><input id="goal-target" name="target" type="number" inputmode="decimal" min="0" step="0.01"></div>
@@ -3203,6 +3453,7 @@ function renderGoals() {
         </div>
         <p><button class="btn btn-soft btn-block" type="submit">Add fund</button></p>
       </form>
+      ${foldClose()}
     </section>
 
     <section class="card" id="debt-card">
@@ -3239,8 +3490,7 @@ function renderGoals() {
         const base = sim.base;
         const boosted = sim.boosted;
         const fmtMonths = (m) => m === null ? "not clearing at this pace" : m === 0 ? "clear now" : `${m} month${m === 1 ? "" : "s"}`;
-        return `<div class="projection">
-          <h3>Payoff projection</h3>
+        return `${foldOpen("debt-projection", "Payoff projection", "See what extra payments could save", false, false)}<div class="projection">
           <p>Minimums only: <strong>${fmtMonths(base.months)}</strong>${base.months ? `, about ${money(base.totalInterestMinor)} interest` : ""}.</p>
           <label class="field" for="debt-extra">Extra each month: <strong id="debt-extra-label">${money(debtExtraMinor)}</strong></label>
           <input id="debt-extra" type="range" min="0" max="50000" step="1000" value="${debtExtraMinor}" aria-describedby="debt-projection-result">
@@ -3249,10 +3499,10 @@ function renderGoals() {
           <p id="debt-projection-result">With ${money(debtExtraMinor)} extra to <strong>${esc(boosted.order[0] || "")}</strong> first:
             <strong>${fmtMonths(boosted.months)}</strong>${sim.payoffDate ? `, debt-free around <strong>${sim.payoffDate}</strong>` : ""}${boosted.months && base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} month${sim.monthsSaved === 1 ? "" : "s"}` : ""}.</p>
           <p class="hint">A simple estimate using the interest rates you entered. It is a planning guide, not advice.</p>
-        </div>`;
+        </div>${foldClose()}`;
       })() : ""}
+      ${foldOpen("add-debt", "Add a debt", "", false, false)}
       <form id="debt-form">
-        <h3>Add a debt</h3>
         <div class="two-col">
           <div><label class="field" for="debt-name">Name</label><input id="debt-name" name="name" required placeholder="e.g. Card"></div>
           <div><label class="field" for="debt-balance">Balance</label><input id="debt-balance" name="balance" type="number" inputmode="decimal" min="0" step="0.01" required></div>
@@ -3266,10 +3516,12 @@ function renderGoals() {
         </div>
         <p><button class="btn btn-soft btn-block" type="submit">Add debt</button></p>
       </form>
+      ${foldClose()}
     </section>
 
-    <section class="card">
-      <h2>Pause list</h2>
+    ${renderLifeGoals()}
+
+    ${foldOpen("pause-card", "Pause list", "Park a non-essential buy for 24 hours, then decide", true)}
       <p class="muted">Want something non-essential? Park it for 24 hours. Then decide with a clear head.</p>
       ${state.pauseList.length ? state.pauseList.map((p) => {
         const due = new Date(p.reviewAt) <= new Date();
@@ -3286,7 +3538,41 @@ function renderGoals() {
         </div>
         <p><button class="btn btn-soft btn-block" type="submit">Pause for 24 hours</button></p>
       </form>
-    </section>`;
+    ${foldClose()}`;
+}
+
+/* ---------- Appearance (themes) ---------- */
+function themeSwatches() {
+  return `<div class="swatch-row" role="group" aria-label="Colour theme">
+    ${Object.entries(COLOR_THEMES).map(([id, th]) =>
+      `<button type="button" class="swatch" data-action="color-theme" data-value="${id}"
+        aria-pressed="${(state.settings.colorTheme || "garden") === id}"
+        aria-label="${esc(th.label)} theme" title="${esc(th.label)}"
+        style="--swatch:${th.vars["--accent"]};--swatch-soft:${th.vars["--accent-soft"]}"></button>`).join("")}
+  </div>`;
+}
+function themeModeChips() {
+  return `<div class="chips mode-chips" role="group" aria-label="Light or dark">
+    ${[["system", "Match device"], ["light", "Light"], ["dark", "Dark"]].map(([v, label]) =>
+      `<button type="button" class="chip" data-action="theme-mode" data-value="${v}"
+        aria-pressed="${state.settings.theme === v}">${label}</button>`).join("")}
+  </div>`;
+}
+function renderAppearance() {
+  const current = COLOR_THEMES[state.settings.colorTheme] || COLOR_THEMES.garden;
+  return `<section class="card" id="appearance-card" aria-label="Appearance">
+    <h2>Appearance</h2>
+    <p class="muted">Pick a colour theme — it changes straight away, in light and dark.
+    Current theme: <strong>${esc(current.label)}</strong>.${state.settings.demo ? " Trying themes is free in the demo." : ""}</p>
+    ${themeSwatches()}
+    <p class="hint">${Object.values(COLOR_THEMES).map((th) => esc(th.label)).join(" · ")}</p>
+    <p class="field">Light or dark</p>
+    ${themeModeChips()}
+    <label class="field" for="set-custom-accent">Custom accent colour</label>
+    <input id="set-custom-accent" name="customAccent" type="color" value="${esc(state.settings.customAccent || current.vars["--accent"])}">
+    <p class="hint">The theme sets the whole palette. A custom accent recolours highlights like the ring and buttons.
+    ${state.settings.customAccent ? `<button type="button" class="link-btn" data-action="clear-accent">Use the theme accent again</button>` : ""}</p>
+  </section>`;
 }
 
 /* ---------- More ---------- */
@@ -3308,8 +3594,9 @@ function renderMore() {
     : filteredAll.filter((tx) => tx.date.startsWith(historyMonth));
   const histStats = transactionStats(filtered);
   $("#tab-more").innerHTML = `
-    <section class="card" id="setup-card">
-      <h2>Guided setup</h2>
+    <div class="subnav-slot" data-group="more"></div>
+    ${renderAppearance()}
+    ${foldOpen("setup-card", "Guided setup", "Eight small steps, in any order", setupProgress(state).doneCount < setupProgress(state).total)}
       ${(() => { const prog = setupProgress(state);
         const links = { name: ["more","setup-card"], income: ["plan","plan-card"], balance: ["plan","plan-card"],
           bills: ["plan","bills-card"], categories: ["plan","envelopes-card"], savings: ["goals","savings-card"],
@@ -3339,10 +3626,9 @@ function renderMore() {
         <p><button class="btn btn-block" type="submit">Save setup</button></p>
       </form>
       <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How PayClear works</button>
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>Insights</h2>
+    ${foldOpen("insights-card", "Insights", "A calm snapshot of this month")}
       <div class="insight-grid">
         <div class="insight"><span>Biggest category</span><strong>${ins.biggestCategory ? esc(ins.biggestCategory.name) : "—"}</strong>
           <small>${ins.biggestCategory ? money(ins.biggestCategory.spentMinor) + " this month" : "No spending yet"}</small></div>
@@ -3353,10 +3639,9 @@ function renderMore() {
         <div class="insight"><span>Saved in funds</span><strong>${money(ins.savedTotalMinor)}</strong>
           <small>${ins.incomeMonthMinor ? money(ins.incomeMonthMinor) + " income this month" : "No income logged this month"}</small></div>
       </div>
-    </section>
+    ${foldClose()}
 
-    <section class="card" id="history-card">
-      <h2>History</h2>
+    ${foldOpen("history-card", "History", "Search and fix any entry", true)}
       <form id="history-filter-form">
         <label class="field" for="history-query">Search history</label>
         <input id="history-query" name="query" type="search" placeholder="Search notes, categories, dates" value="${esc(historyFilter.query)}">
@@ -3388,10 +3673,9 @@ function renderMore() {
           <span class="amount">${tx.type === "income" || (tx.type === "untracked" && tx.signedMinor > 0) ? "+" : "−"} ${money(tx.amountMinor)}</span>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-tx" data-id="${tx.id}" aria-label="Edit ${esc(tx.note || "entry")}">Edit</button></div>`).join("")
       : emptyState("Nothing matches. Try a different search, or clear the filters.")}
-    </section>
+    ${foldClose()}
 
-    <section class="card" id="yearly-card">
-      <h2>Yearly review</h2>
+    ${foldOpen("yearly-card", "Yearly review", "The year at a glance", true)}
       <div class="month-nav">
         <button type="button" class="btn btn-small btn-ghost" data-action="year-shift" data-value="-1" aria-label="Previous year">‹ ${viewYear - 1}</button>
         <strong>${viewYear}</strong>
@@ -3438,10 +3722,9 @@ function renderMore() {
       })()}
       ${state.yearArchives.length ? `<p class="hint">Archived years: ${state.yearArchives.map((a) =>
         `${a.year} (income ${money(a.incomeMinor)}, saved ${money(a.savedMinor)})`).join(" · ")}</p>` : ""}
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>Backup</h2>
+    ${foldOpen("backup-card", "Backup", "Export, import and downloads", true)}
       <p class="muted">Your data lives only on this device. A backup file keeps it safe if you change phones.
       ${state.settings.lastBackupAt ? `Last backup: ${new Date(state.settings.lastBackupAt).toLocaleDateString()}.` : "No backup yet."}</p>
       <div class="stack">
@@ -3454,12 +3737,10 @@ function renderMore() {
         <button type="button" class="btn btn-ghost btn-block" data-action="archive-year">Archive ${viewYear} and reset monthly figures</button>
         <p class="hint">Archiving saves a ${viewYear} summary, then clears that year's entries and notes. Savings funds, debts and everyday goals stay.</p>
       </div>
-    </section>
+    ${foldClose()}
 
-    <section class="card" id="settings-card">
-      <h2>Settings</h2>
-      <p class="muted">Each setting lives here once. Appearance changes apply straight away when you tap them;
-      the rest save with the button.</p>
+    ${foldOpen("settings-card", "Settings", "Money and feel — colours are just above", true)}
+      <p class="muted">Each setting lives here once, and saves with the button. Colour themes and light/dark live in Appearance above.</p>
       <form id="settings-form">
         <h3>Money</h3>
         <div class="two-col">
@@ -3481,22 +3762,6 @@ function renderMore() {
           : "Off: every month each envelope starts again at its normal budget. Simple and predictable."}</p>
         <label class="check-row"><input type="checkbox" name="irregular" ${state.settings.irregularIncome ? "checked" : ""}>
           Irregular income mode — plan only with money already received</label>
-        <h3>Appearance</h3>
-        <label class="field" for="set-theme">Light or dark</label>
-        <select id="set-theme" name="theme">
-          ${[["system","Match device"],["light","Light"],["dark","Dark (night mode)"]].map(([v, label]) =>
-            `<option value="${v}" ${state.settings.theme === v ? "selected" : ""}>${label}</option>`).join("")}
-        </select>
-        <p class="field">Colour theme</p>
-        <div class="chips" role="group" aria-label="Colour theme">
-          ${Object.entries(COLOR_THEMES).map(([id, th]) =>
-            `<button type="button" class="chip theme-chip" data-action="color-theme" data-value="${id}"
-              aria-pressed="${(state.settings.colorTheme || "garden") === id}"
-              style="--chip:${th.vars["--accent"]}">${esc(th.label)}</button>`).join("")}
-        </div>
-        <label class="field" for="set-custom-accent">Custom accent colour</label>
-        <input id="set-custom-accent" name="customAccent" type="color" value="${esc(state.settings.customAccent || "#2f6b4f")}">
-        <p class="hint">The colour theme sets the whole palette. The custom accent recolours highlights like the ring and buttons.</p>
         <h3>Feel</h3>
         <label class="check-row"><input type="checkbox" name="celebrations" ${state.settings.celebrations ? "checked" : ""}>
           Small celebration when a bill is paid or a goal moves</label>
@@ -3506,10 +3771,9 @@ function renderMore() {
         <p><button class="btn btn-block" type="submit">Save settings</button></p>
       </form>
       ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install PayClear on this device</button>' : ""}
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>Your personal link</h2>
+    ${foldOpen("personal-card", "Your personal link", "Your own private space on this device")}
       <p class="muted">Your numbers live only in this browser, on this device, in your own personal space.
       There is no shared account and no server holding your entries, so nobody else can see them.
       A personal link keeps your space separate, even on a shared computer.</p>
@@ -3532,10 +3796,9 @@ function renderMore() {
         <li>Clearing this browser's site data would erase your space, so export a backup now and then.</li>
         <li>To use PayClear on another device, export a backup here and import it there.</li>
       </ul>
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>Demo</h2>
+    ${foldOpen("demo-card", "Demo", "Sample numbers and the shareable demo link")}
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
       Clearly labelled, easy to reset. Resetting the sample numbers does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
@@ -3547,10 +3810,9 @@ function renderMore() {
           ? `<a class="btn btn-ghost btn-block" style="text-align:center;text-decoration:none" href="${esc(etsy)}" target="_blank" rel="noopener">Visit our Etsy shop</a>`
           : '<p class="hint">Etsy link placeholder: add your real shop link in Settings above and it will appear here.</p>'}
       </div>
-    </section>
+    ${foldClose()}
 
-    <section class="card">
-      <h2>About PayClear</h2>
+    ${foldOpen("about-card", "About PayClear", "Privacy, installing and shortcuts", true)}
       <p>PayClear shows one clear number: what is safe to spend until payday. No account, no bank connection, no analytics. It works offline after the first load.</p>
       <p class="muted">PayClear is a planning tool, not financial or medical advice. For big money decisions, a qualified adviser can help.</p>
       <h3>Install on your phone</h3>
@@ -3566,20 +3828,18 @@ function renderMore() {
         <li><kbd>?</kbd> jump to this help</li>
       </ul>
       <button type="button" class="btn btn-ghost btn-block" data-action="reset-all">Erase everything and start again</button>
-    </section>`;
+    ${foldClose()}`;
 }
 
 /* ---------- render shell ---------- */
 function render() {
   document.documentElement.dataset.theme = state.settings.theme;
   const accent = ACCENTS[state.settings.accent] || ACCENTS.green;
-  const themeVars = (COLOR_THEMES[state.settings.colorTheme] || COLOR_THEMES.garden).vars;
-  if (state.settings.theme === "light" || (state.settings.theme === "system" &&
-      !window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-    for (const [k, v] of Object.entries(themeVars)) document.documentElement.style.setProperty(k, v);
-  } else {
-    for (const k of Object.keys(themeVars)) document.documentElement.style.removeProperty(k);
-  }
+  const themeDef = COLOR_THEMES[state.settings.colorTheme] || COLOR_THEMES.garden;
+  const isDark = state.settings.theme === "dark" || (state.settings.theme === "system" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const themeVars = isDark && themeDef.darkVars ? themeDef.darkVars : themeDef.vars;
+  for (const [k, v] of Object.entries(themeVars)) document.documentElement.style.setProperty(k, v);
   document.documentElement.style.setProperty("--accent-custom",
     state.settings.customAccent || themeVars["--accent"] || accent.value);
   const net = $("#net-banner");
@@ -3621,20 +3881,28 @@ function render() {
     <button type="button" class="btn btn-small" data-action="open-catchup">Catch me up</button>
     <button type="button" class="btn btn-small btn-ghost" data-action="dismiss-catchup">Not now</button>`;
 
+  const sideAppearance = document.getElementById("sidebar-appearance");
+  if (sideAppearance) {
+    sideAppearance.innerHTML = `<p class="sidebar-appearance-label">Appearance</p>
+      ${themeSwatches()}${themeModeChips()}`;
+  }
   renderToday(); renderPlan(); renderGoals(); renderMore();
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    const active = btn.dataset.tab === currentTab;
-    btn.classList.toggle("is-active", active);
-    if (active) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
-  });
-  ["today", "plan", "goals", "more"].forEach((t) => { $(`#tab-${t}`).hidden = t !== currentTab; });
+  applyView();
   bindForms();
 }
 
 /* ---------- actions ---------- */
 document.addEventListener("click", async (e) => {
-  const tabBtn = e.target.closest(".tab-btn");
-  if (tabBtn) { currentTab = tabBtn.dataset.tab; render(); $("#main").focus({ preventScroll: true }); window.scrollTo({ top: 0 }); return; }
+  const viewBtn = e.target.closest("[data-view]");
+  if (viewBtn) {
+    setView(viewBtn.dataset.view); render();
+    $("#main").focus({ preventScroll: true }); window.scrollTo({ top: 0 }); return;
+  }
+  const tabBtn = e.target.closest(".tab-btn[data-tab]");
+  if (tabBtn) {
+    setView(tabBtn.dataset.tab === "today" ? "today" : `${tabBtn.dataset.tab}-home`);
+    render(); $("#main").focus({ preventScroll: true }); window.scrollTo({ top: 0 }); return;
+  }
 
   const el = e.target.closest("[data-action]");
   if (!el) return;
@@ -3651,7 +3919,7 @@ document.addEventListener("click", async (e) => {
     state = defaultState();
     state.settings.etsyLink = etsyLink;
     undoStack = [];
-    await save(); currentTab = "today"; render(); openOnboarding();
+    await save(); setView("today"); render(); openOnboarding();
   }
   else if (action === "generate-personal-link") {
     const bytes = new Uint8Array(12);
@@ -3728,9 +3996,23 @@ document.addEventListener("click", async (e) => {
     }
   }
   else if (action === "open-guide") openGuide();
+  else if (action === "goto-view") {
+    setView(value); render();
+    $("#main").focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+  }
   else if (action === "goto-section") {
-    currentTab = value; render();
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    // Go to that section's page, open it, then scroll to it.
+    openFolds.add(id); closedFolds.delete(id);
+    setView(SECTION_VIEW[id] || (value === "today" ? "today" : `${value}-home`));
+    render();
+    requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      if (!target) return;
+      if (target.tagName === "DETAILS") target.open = true;
+      let parent = target.parentElement?.closest("details");
+      while (parent) { parent.open = true; parent = parent.parentElement?.closest("details"); }
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
   else if (action === "open-track") openTrack();
   else if (action === "view-month") { viewMonth = value; render(); }
@@ -3798,7 +4080,20 @@ document.addEventListener("click", async (e) => {
   else if (action === "edit-debt") openEditDebt(id);
   else if (action === "track-debt") openTrack("debt", { targetId: id });
   else if (action === "color-theme") {
-    await mutate(`Theme: ${COLOR_THEMES[value]?.label || value}.`, (s) => { s.settings.colorTheme = value; });
+    // Appearance is view-only: free in demo, no undo entry.
+    state.settings.colorTheme = value;
+    await save(); render();
+    announce(`Theme: ${COLOR_THEMES[value]?.label || value}.`);
+  }
+  else if (action === "theme-mode") {
+    state.settings.theme = value;
+    await save(); render();
+    announce(value === "dark" ? "Dark mode on." : value === "light" ? "Light mode on." : "Matching your device.");
+  }
+  else if (action === "clear-accent") {
+    state.settings.customAccent = "";
+    await save(); render();
+    announce("Using the theme accent again.");
   }
   else if (action === "archive-year") {
     if (window.confirm(`Archive ${viewYear}? A summary is saved, then ${viewYear} entries and notes are cleared. Savings, debts and goals stay. Export a backup first if you are unsure.`)) {
@@ -3819,7 +4114,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "load-demo") {
     const etsyLink = state.settings.etsyLink;
     await mutate("Demo loaded. Sample numbers only.", () => { state = demoState(); state.settings.etsyLink = etsyLink; }, null, { free: true });
-    currentTab = "today"; render();
+    setView("today"); render();
   }
   else if (action === "close-month") {
     const month = todayISO().slice(0, 7);
@@ -3838,7 +4133,7 @@ document.addEventListener("click", async (e) => {
     if (window.confirm("Erase all PayClear data on this device? Export a backup first if you want to keep it.")) {
       undoStack = [];
       state = defaultState();
-      await save(); currentTab = "today"; render(); openOnboarding();
+      await save(); setView("today"); render(); openOnboarding();
     }
   }
 });
@@ -3902,12 +4197,12 @@ function bindForms() {
   on("settings-form", async (e) => { e.preventDefault(); const f = fd(e);
     await mutate("Settings saved.", (s) => {
       s.settings.currency = f.get("currency");
-      s.settings.theme = f.get("theme");
+      if (f.get("theme")) s.settings.theme = f.get("theme");
       s.settings.irregularIncome = f.get("irregular") === "on";
       s.settings.celebrations = f.get("celebrations") === "on";
       s.settings.rollover = f.get("rollover") === "on";
       s.settings.etsyLink = String(f.get("etsyLink") || "").trim();
-      s.settings.customAccent = String(f.get("customAccent") || "");
+      if (f.get("customAccent") !== null) s.settings.customAccent = String(f.get("customAccent") || "");
       if (f.get("frequency")) {
         s.settings.payFrequency = f.get("frequency");
         s.settings.irregularIncome = f.get("frequency") === "irregular" || s.settings.irregularIncome;
@@ -4009,14 +4304,13 @@ function bindForms() {
       }
     }); });
 
-  // Instant accent preview in Settings (saving it counts as a change).
+  // Instant accent preview in Appearance (view-only, free in demo).
   const customAccent = document.getElementById("set-custom-accent");
   if (customAccent) {
     customAccent.addEventListener("input", () => {
       document.documentElement.style.setProperty("--accent-custom", customAccent.value);
     });
     customAccent.addEventListener("change", async () => {
-      if (!consumeDemoChange()) { render(); return; }
       state.settings.customAccent = customAccent.value;
       await save(); render();
     });
@@ -4029,7 +4323,7 @@ function bindForms() {
     try {
       const restored = parseBackup(await file.text());
       await mutate("Backup restored. Welcome back.", () => { state = restored; });
-      currentTab = "today"; render();
+      setView("today"); render();
     } catch (err) {
       showToast(err.message || "That file could not be read.", false);
     }
@@ -4045,11 +4339,12 @@ document.addEventListener("keydown", (e) => {
   if (key === "n") { e.preventDefault(); openSpent(); }
   else if (key === "i") { e.preventDefault(); openIncome(); }
   else if (["1", "2", "3", "4"].includes(key)) {
-    currentTab = ["today", "plan", "goals", "more"][Number(key) - 1];
+    setView(["today", "plan-home", "goals-home", "more-home"][Number(key) - 1]);
     render(); window.scrollTo({ top: 0 });
   } else if (key === "?") {
-    currentTab = "more"; render();
-    document.querySelector("#tab-more .card:last-child")?.scrollIntoView({ behavior: "smooth" });
+    openFolds.add("about-card"); closedFolds.delete("about-card");
+    setView("about"); render();
+    document.getElementById("about-card")?.scrollIntoView({ behavior: "smooth" });
   }
 });
 window.addEventListener("online", render);
@@ -4088,7 +4383,10 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
   state.account.lastSeenAt = todayISO();
   await save();
   const params = URL_PARAMS;
-  if (["today", "plan", "goals", "more"].includes(params.get("tab"))) currentTab = params.get("tab");
+  if (VIEWS[params.get("view")]) setView(params.get("view"));
+  else if (["today", "plan", "goals", "more"].includes(params.get("tab"))) {
+    setView(params.get("tab") === "today" ? "today" : `${params.get("tab")}-home`);
+  }
   render();
   if (!state.onboarded) openOnboarding();
   else if (params.get("action") === "spent") openSpent();

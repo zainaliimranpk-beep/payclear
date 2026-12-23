@@ -23,21 +23,26 @@
       <button type="button" class="btn btn-block sidebar-add" data-action="open-track"
         aria-label="Add an entry: spending, income, bill, savings, or debt payment">+ Add</button>
       <nav class="sidebar-nav" aria-label="Main">
-        <button type="button" class="tab-btn side-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
-        <button type="button" class="tab-btn side-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="calendar-card">Calendar</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="envelopes-card">Envelopes</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="plan" data-id="bills-card">Bills</button>
-        <button type="button" class="tab-btn side-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="savings-card">Savings</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="debt-card">Debt</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="goals" data-id="life-goals-card">Everyday goals</button>
-        <button type="button" class="tab-btn side-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="setup-card">Guided setup</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="history-card">History</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="yearly-card">Yearly review</button>
-        <button type="button" class="side-sub" data-action="goto-section" data-value="more" data-id="settings-card">Settings</button>
+        <button type="button" class="tab-btn side-btn is-active" data-view="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+        <p class="side-group">Plan</p>
+        <button type="button" class="side-page" data-view="month">Month</button>
+        <button type="button" class="side-page" data-view="envelopes">Envelopes</button>
+        <button type="button" class="side-page" data-view="calendar">Calendar</button>
+        <button type="button" class="side-page" data-view="bills">Bills</button>
+        <p class="side-group">Goals</p>
+        <button type="button" class="side-page" data-view="savings">Savings</button>
+        <button type="button" class="side-page" data-view="debt">Debt</button>
+        <button type="button" class="side-page" data-view="everyday">Everyday goals</button>
+        <button type="button" class="side-page" data-view="pause">Pause list</button>
+        <p class="side-group">More</p>
+        <button type="button" class="side-page" data-view="setup">Guided setup</button>
+        <button type="button" class="side-page" data-view="history">History</button>
+        <button type="button" class="side-page" data-view="yearly">Yearly review</button>
+        <button type="button" class="side-page" data-view="settings">Appearance &amp; settings</button>
+        <button type="button" class="side-page" data-view="space">Backup &amp; your link</button>
+        <button type="button" class="side-page" data-view="about">About &amp; help</button>
       </nav>
+      <div class="sidebar-appearance" id="sidebar-appearance"></div>
       <p class="sidebar-note">No account. No bank link.<br>Your numbers stay on this device.</p>
     </aside>
 
@@ -71,10 +76,10 @@
   </button>
 
   <nav class="tab-bar" aria-label="Main">
-    <button type="button" class="tab-btn is-active" data-tab="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
-    <button type="button" class="tab-btn" data-tab="plan"><span aria-hidden="true">☰</span>Plan</button>
-    <button type="button" class="tab-btn" data-tab="goals"><span aria-hidden="true">♥</span>Goals</button>
-    <button type="button" class="tab-btn" data-tab="more"><span aria-hidden="true">…</span>More</button>
+    <button type="button" class="tab-btn is-active" data-view="today" aria-current="page"><span aria-hidden="true">☀</span>Today</button>
+    <button type="button" class="tab-btn" data-view="plan-home"><span aria-hidden="true">☰</span>Plan</button>
+    <button type="button" class="tab-btn" data-view="goals-home"><span aria-hidden="true">♥</span>Goals</button>
+    <button type="button" class="tab-btn" data-view="more-home"><span aria-hidden="true">…</span>More</button>
   </nav>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">

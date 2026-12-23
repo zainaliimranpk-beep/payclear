@@ -523,3 +523,106 @@ span.cal-item, .cal-more { pointer-events: none; }
   .cal-cell { min-height: 6rem; }
 }
 @media print { .sidebar { display: none !important; } .app-shell { display: block; } }
+
+/* ---------- v7: decluttered pages, folds, theme swatches ---------- */
+/* One main thing per page, generous breathing room. */
+.tab-panel { display: grid; gap: 1.25rem; align-content: start; }
+.tab-panel .card { margin-bottom: 0; }
+.tab-panel .action-pair { margin-bottom: 0; }
+.greeting { margin: 0; }
+.card { padding: 1.5rem; }
+.view-head h1 { margin: 0; font-size: 1.7rem; letter-spacing: -0.02em; }
+.view-head p { margin: 0.3rem 0 0; color: var(--muted); max-width: 42rem; }
+.subnav-slot { display: grid; gap: 0.9rem; }
+.subnav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.35rem; margin: 0; scrollbar-width: thin; }
+.subnav .chip { flex: none; min-height: 2.75rem; padding: 0.45rem 1rem; }
+.menu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem; }
+.menu-card {
+  display: flex; align-items: center; gap: 1rem; text-align: left; cursor: pointer;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.25rem; font: inherit; min-height: 5.5rem;
+  box-shadow: var(--shadow);
+}
+.menu-card:hover { background: var(--surface-2); }
+.menu-text { flex: 1; display: grid; gap: 0.2rem; }
+.menu-text strong { font-size: 1.15rem; }
+.menu-text span { color: var(--muted); }
+.menu-chevron { font-size: 1.8rem; color: var(--muted); line-height: 1; }
+
+/* Collapsible sections */
+.fold-card { padding: 0; overflow: hidden; }
+.fold-summary {
+  display: flex; align-items: center; gap: 1rem; cursor: pointer; list-style: none;
+  padding: 1.25rem 1.5rem; min-height: 3.5rem;
+}
+.fold-summary::-webkit-details-marker { display: none; }
+.fold-head { flex: 1; display: grid; gap: 0.1rem; min-width: 0; }
+.fold-title { font-size: 1.25rem; font-weight: 800; }
+.fold-hint { color: var(--muted); font-weight: 500; font-size: 0.95rem; }
+.fold-chevron { font-size: 1.7rem; line-height: 1; color: var(--muted); transition: transform 0.2s ease; flex: none; }
+details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
+.fold-body { padding: 0 1.5rem 1.5rem; }
+.fold-inner { border-top: 1px dashed var(--border); margin-top: 1rem; }
+.fold-inner > .fold-summary { padding: 0.9rem 0.25rem; min-height: 3rem; }
+.fold-inner .fold-title { font-size: 1.05rem; }
+.fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+
+/* Theme swatches */
+.swatch-row { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 0.75rem 0; }
+.swatch {
+  width: 3rem; height: 3rem; border-radius: 50%; cursor: pointer; flex: none;
+  border: 2px solid var(--border);
+  background: linear-gradient(135deg, var(--swatch) 55%, var(--swatch-soft) 55%);
+}
+.swatch:hover { transform: scale(1.06); }
+.swatch[aria-pressed="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--swatch);
+}
+.mode-chips .chip { min-height: 2.75rem; padding: 0.45rem 1rem; }
+
+/* Sidebar groups, pages and appearance footer */
+.side-group {
+  margin: 1rem 0 0.25rem; padding: 0 0.9rem; color: var(--muted);
+  font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.side-page {
+  display: block; width: 100%; min-height: 2.9rem; text-align: left;
+  padding: 0.55rem 0.9rem; border: none; border-radius: 12px;
+  background: none; font: inherit; font-weight: 650; color: var(--ink); cursor: pointer;
+}
+.side-page:hover, .side-page:focus-visible { background: var(--surface-2); }
+.side-page.is-active { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.sidebar-appearance { border-top: 1px solid var(--border); padding-top: 0.9rem; margin-top: 0.75rem; }
+.sidebar-appearance-label { margin: 0; font-weight: 800; }
+.sidebar-appearance .swatch-row { gap: 0.5rem; margin: 0.6rem 0; }
+.sidebar-appearance .swatch { width: 2.4rem; height: 2.4rem; }
+.sidebar-appearance .mode-chips { margin: 0; }
+.sidebar-appearance .mode-chips .chip { min-height: 2.5rem; padding: 0.35rem 0.75rem; font-size: 0.92rem; }
+.sidebar-note { margin-top: 1rem; }
+
+@media (min-width: 820px) {
+  .content .main { padding: 1.75rem 2rem 3.5rem; }
+  .card { padding: 1.75rem; }
+  .fold-card { padding: 0; }
+  .fold-summary { padding: 1.4rem 1.75rem; }
+  .fold-body { padding: 0 1.75rem 1.75rem; }
+  .fold-inner > .fold-summary { padding: 0.9rem 0.25rem; }
+  .fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+}
+@media (max-width: 560px) {
+  .tab-panel { gap: 1rem; }
+  .card { padding: 1.15rem; }
+  .fold-card { padding: 0; }
+  .fold-summary { padding: 1.1rem 1.15rem; }
+  .fold-body { padding: 0 1.15rem 1.15rem; }
+  .fold-inner > .fold-summary { padding: 0.9rem 0.25rem; }
+  .fold-inner > .fold-body { padding: 0 0.25rem 1rem; }
+  .menu-grid { grid-template-columns: 1fr; }
+  .view-head h1 { font-size: 1.45rem; }
+}
+@media print {
+  .sidebar, .subnav-slot, .menu-grid { display: none !important; }
+  .tab-panel { display: block; }
+  .tab-panel > * { display: block !important; margin-bottom: 1rem; }
+}
