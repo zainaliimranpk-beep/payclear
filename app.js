@@ -1860,6 +1860,7 @@ function renderMore() {
           : `<p class="hint">Link length: ${shareLinkValue.length} characters. It contains your budget numbers
              (no bank details, no passwords). Treat it like a key.</p>`}
         <button type="button" class="btn btn-block" data-action="copy-link" data-id="share-link-input">Copy share link</button>
+        <a class="btn btn-soft btn-block" href="${esc(shareLinkValue)}" target="_blank" rel="noopener">Open preview (see what they see)</a>
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
         ${window.location.protocol === "file:" ? `<p class="hint">You are using the offline file copy. A share link only opens where the

@@ -1,5 +1,5 @@
 // PayClear service worker: cache the app shell so it works fully offline.
-const CACHE = "payclear-v9";
+const CACHE = "payclear-v10";
 const ASSETS = [
   ".",
   "index.html",
