@@ -2613,8 +2613,8 @@ sec("overnight4-calc-properties");
     eq(C.recentCategoryIds(s), ["food", "travel"], "recentCategoryIds order+dedup spent only");
     eq(C.recentCategoryIds(s, 1), ["food"], "recentCategoryIds limit 1");
     eq(C.recentCategoryIds(s, 10), ["food", "travel"], "recentCategoryIds limit above available");
-    eq(C.transactionStats(s.transactions), { count: 6, totalMinor: 65000, averageMinor: 10833 }, "transactionStats fixed dataset");
-    eq(C.transactionStats([]), { count: 0, totalMinor: 0, averageMinor: 0 }, "transactionStats empty");
+    eq(C.transactionStats(s.transactions), { count: 6, totalMinor: 65000, averageMinor: 10833, moneyInMinor: 50000, moneyOutMinor: 15000, netMinor: 35000, inCount: 1, outCount: 5, averageOutMinor: 3000, averageInMinor: 50000 }, "transactionStats fixed dataset (signed split)");
+    eq(C.transactionStats([]), { count: 0, totalMinor: 0, averageMinor: 0, moneyInMinor: 0, moneyOutMinor: 0, netMinor: 0, inCount: 0, outCount: 0, averageOutMinor: 0, averageInMinor: 0 }, "transactionStats empty (signed split)");
     eq(C.transactionStats([{ amountMinor: 1 }, { amountMinor: 2 }]).averageMinor, 2, "transactionStats average rounds half up"); }
   // Debt projection: APR monotonicity, extra-payment monotonicity, caps.
   { let prevInterest = -1;

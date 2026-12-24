@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
-  calendarGrid, calendarItemsForDate, calendarMonthTotals, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtExtraSimulation, debtOrder, debtProjection, debtSummary,
+  actualEntriesForDate, calendarGrid, calendarItemsForDate, calendarMonthTotals, canDemoChange, catchMeUp, computeSafe, cycleLifeGoalStatus, debtExtraSimulation, debtOrder, debtProjection, debtSummary,
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
-  filterTransactions, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
+  filterTransactions, friendlyDateLabel, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
   accountSpaceId, authGateDecision, decodeShare, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
-  toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
+  signedTxMinor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
 
@@ -979,6 +979,53 @@ check("onboarding auto-shows once: seen/skipped/completed never re-show", () => 
   const reloaded = parseBackup(serializeBackup(s));
   assert.equal(reloaded.settings.onboardingSeen, true);
   assert.equal(shouldShowOnboarding(reloaded), false);
+});
+
+check("audit: envelope rollover reconciles base + rolled = budget", () => {
+  const s = demoState("2026-12-24");
+  s.settings.rollover = true;
+  const food = s.categories.find((c) => c.id === "food");
+  const st = envelopeStatus(s, food, "2026-12");
+  assert.equal(st.baseMinor, food.limitMinor);
+  assert.equal(st.baseMinor + st.rolloverMinor, st.budgetMinor);
+  assert.ok(st.rolloverMinor > 0, "demo food has rollover to show");
+  s.settings.rollover = false;
+  assert.equal(envelopeStatus(s, food, "2026-12").rolloverMinor, 0);
+});
+
+check("audit: history signed totals split in/out/net", () => {
+  const txs = [
+    { id: "1", type: "income", amountMinor: 10000, date: "2026-12-01" },
+    { id: "2", type: "spent", amountMinor: 3000, date: "2026-12-02" },
+    { id: "3", type: "bill", amountMinor: 2000, date: "2026-12-03" },
+    { id: "4", type: "untracked", amountMinor: 500, signedMinor: -500, date: "2026-12-04" },
+    { id: "5", type: "untracked", amountMinor: 700, signedMinor: 700, date: "2026-12-05" },
+  ];
+  const st = transactionStats(txs);
+  assert.equal(st.moneyInMinor, 10700);
+  assert.equal(st.moneyOutMinor, 5500);
+  assert.equal(st.netMinor, 5200);
+  assert.equal(st.averageOutMinor, Math.round(5500 / 3));
+  assert.equal(signedTxMinor(txs[3]), -500);
+});
+
+check("audit: calendar actual entries and month actual totals", () => {
+  const s = demoState("2026-12-24");
+  const todayEntries = actualEntriesForDate(s, "2026-12-24");
+  assert.ok(todayEntries.some((a) => a.title === "Coffee and cake" && a.signedMinor === -800));
+  const ct = calendarMonthTotals(s, "2026-12");
+  assert.ok(ct.actualInMinor > 0 && ct.actualOutMinor > 0);
+  assert.equal(ct.actualLeftMinor, ct.actualInMinor - ct.actualOutMinor);
+  assert.ok(ct.actualCount > 0);
+});
+
+check("audit: friendly dates never show ISO; pause seed is a true 24h", () => {
+  assert.ok(!/\d{4}-\d{2}-\d{2}/.test(friendlyDateLabel("2026-12-20", "2026-12-24")));
+  assert.ok(friendlyDateLabel("2026-12-20", "2026-12-24").startsWith("overdue"));
+  assert.ok(friendlyDateLabel("2026-12-25", "2026-12-24").startsWith("tomorrow"));
+  const s = demoState("2026-12-24");
+  const pause = s.pauseList[0];
+  assert.equal(new Date(pause.reviewAt) - new Date(pause.parkedAt), 86400000);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

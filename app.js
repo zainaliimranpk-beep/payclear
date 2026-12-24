@@ -2,10 +2,10 @@ import {
   ACCENTS, BUFFER_PRESETS, BUDGET_TEMPLATES, CATEGORY_COLORS, CATEGORY_ICONS,
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, ETSY_LINK, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
-  calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
+  actualEntriesForDate, calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
   calendarMonthTotals, debtExtraSimulation, debtSummary, demoChangesLeft, demoLink,
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
-  editTransaction, envelopeStatus, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
+  editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
@@ -113,13 +113,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const money = (minor) => formatMoney(minor, state.settings.currency);
 const clone = (obj) => JSON.parse(JSON.stringify(obj));
 
-function friendlyDate(iso) {
-  const today = todayISO();
-  if (iso === today) return "today";
-  if (iso === addDaysISO(today, 1)) return "tomorrow";
-  if (iso < today) return `overdue · was due ${iso}`;
-  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-}
+function friendlyDate(iso) { return friendlyDateLabel(iso); }
 
 async function save() { await storeSet("state", state); }
 
@@ -172,7 +166,8 @@ function showToast(msg, withUndo = true) {
 }
 
 function etsyUrl() {
-  return (state.settings.etsyLink || ETSY_LINK || "").trim();
+  // Seller sets ETSY_LINK in calc.js. Buyers never see an admin field.
+  return (ETSY_LINK || "").trim();
 }
 
 function openDemoLimit() {
@@ -441,7 +436,7 @@ function openTrack(presetType = "spending", preset = {}) {
   openSheet(titles[type] || "Track", `
     <form id="track-form" novalidate>
       <p class="field" id="track-type-label">What are you adding?</p>
-      <div class="chips" role="group" aria-labelledby="track-type-label">
+<div class="chips track-types" role="group" aria-labelledby="track-type-label">
         ${[["spending","Spending"],["income","Income"],["bill","Bill"],["savings","Savings"],["debt","Debt payment"]]
           .map(([v,l]) => `<button type="button" class="chip" data-track-type="${v}" aria-pressed="${v === type}">${l}</button>`).join("")}
       </div>
@@ -463,7 +458,10 @@ function openTrack(presetType = "spending", preset = {}) {
       <label class="check-row" id="track-advance-row" hidden><input type="checkbox" name="advance">
         This was payday — move to the next payday (${esc(state.settings.payFrequency)})</label>
       <p class="form-error" id="track-error" role="alert" hidden></p>
-      <p style="margin-top:1rem"><button class="btn btn-big" type="submit">Save</button></p>
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Cancel</button>
+        <button class="btn btn-big sheet-save" type="submit">Save</button>
+      </div>
     </form>`);
   const targetSel = $("#track-target");
   const labels = { spending: "Category", debt: "Which debt?", savings: "Which fund?", income: "Income source", bill: "Category" };
@@ -556,7 +554,7 @@ function openGuide() {
 }
 
 function openCalendarAdd(date) {
-  openSheet(`Add to ${date}`, `
+  openSheet(`Add to ${friendlyDate(date)}`, `
     <form id="cal-add-form" novalidate>
       <label class="field" for="cal-type">Type</label>
       <select id="cal-type" name="type">
@@ -1042,8 +1040,8 @@ function renderToday() {
         <summary>How was this calculated?</summary>
         <div class="row"><span class="grow">Balance</span><span class="amount">${money(r.balanceMinor)}</span></div>
         <div class="row"><span class="grow">Bills due before payday${r.overdueBills.length ? ` (including ${r.overdueBills.length} overdue)` : ""}</span><span class="amount">− ${money(r.billsMinor)}</span></div>
-        <div class="row"><span class="grow">Planned savings not yet moved</span><span class="amount">− ${money(r.savingsMinor)}</span></div>
-        <div class="row"><span class="grow">Minimum debt payments due</span><span class="amount">− ${money(r.debtMinor)}</span></div>
+        <div class="row"><span class="grow">Planned savings not yet moved (this pay period)</span><span class="amount">− ${money(r.savingsMinor)}</span></div>
+        <div class="row"><span class="grow">Minimum debt payments due before payday</span><span class="amount">− ${money(r.debtMinor)}</span></div>
         <div class="row"><span class="grow">Buffer you keep aside</span><span class="amount">− ${money(r.bufferMinor)}</span></div>
         <div class="row"><span class="grow"><strong>Safe to spend</strong></span><span class="amount">${money(r.safeMinor)}</span></div>
       </details>`}
@@ -1081,12 +1079,15 @@ function renderToday() {
 
     <section class="card" aria-label="Next bills">
       <h2>Next bills</h2>
+      <p class="muted">Bills due before payday are already taken out of your safe number.
+      Bills after payday are shown for planning — they are not reserved yet.</p>
       ${nextBills.length ? nextBills.map((b) => `
         <div class="row">
           <span class="grow"><strong>${esc(b.name)}</strong> · ${money(b.amountMinor)}<br>
           <span class="muted">Due ${friendlyDate(b.dueDate)}</span>
-          ${b.dueDate < todayISO() ? '<span class="badge badge-overdue">Overdue</span>' : ""}</span>
-          <button type="button" class="btn btn-small" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Paid</button>
+          ${b.dueDate < todayISO() ? '<span class="badge badge-overdue">Overdue</span>' : ""}
+          ${b.dueDate >= state.account.nextPayday ? '<span class="badge">After payday — not reserved yet</span>' : '<span class="badge badge-done">Reserved in your safe number</span>'}</span>
+          <button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Mark paid</button>
         </div>`).join("")
       : emptyState("No unpaid bills. Nice and clear.")}
     </section>
@@ -1135,6 +1136,14 @@ function monthPills(selected, action) {
   </div>`;
 }
 
+function monthNav() {
+  return `<div class="month-nav month-stepper">
+    <button type="button" class="btn btn-small btn-ghost" data-action="view-month-shift" data-value="-1" aria-label="Previous month">‹ Prev month</button>
+    <strong>${monthLabel(viewMonth)}</strong>
+    <button type="button" class="btn btn-small btn-ghost" data-action="view-month-shift" data-value="1" aria-label="Next month">Next month ›</button>
+  </div>`;
+}
+
 function renderDashboard() {
   const sum = monthSummary(state, viewMonth);
   const actuals = categoryActuals(state, viewMonth);
@@ -1158,15 +1167,20 @@ function renderDashboard() {
   const kpi = (label, value, sub) => `<div class="insight"><span>${label}</span><strong>${money(value)}</strong><small>${sub}</small></div>`;
   return `<section class="card" id="dashboard-card" aria-label="Month at a glance">
     <h2>Month at a glance</h2>
+    ${monthNav()}
     ${monthPills(viewMonth, "view")}
     <div class="insight-grid kpi-grid">
       ${kpi("Income", sum.incomeMinor, monthLabel(viewMonth))}
       ${kpi("Spent", sum.spentMinor + sum.billsMinor, "spending + bills")}
       ${kpi("Saved", sum.savedMinor, "moved to funds")}
       ${kpi("Debt paid", sum.debtPaidMinor, "towards balances")}
-      ${kpi("Left to spend", sum.leftMinor, "income minus outgoings")}
+      ${kpi("Left this month", sum.leftMinor, "month income minus month outgoings")}
       ${kpi("Current balance", sum.balanceMinor, "right now")}
     </div>
+    <p class="hint bridge-line">Why is this different from Today? <strong>Left this month</strong> is the whole
+    month's income minus outgoings. <strong>Safe to spend</strong> on Today (${money(computeSafe(state).safeMinor)})
+    starts from your current balance and reserves bills, planned savings, debt minimums and buffer due
+    before payday (${friendlyDate(state.account.nextPayday)}). Same money, two time windows.</p>
     ${foldOpen("dashboard-detail", "Charts & month notes", "Planned vs actual, where it went, and your notes", false, false)}
     <h3>Planned vs actual</h3>
     ${rows.length ? rows.map(({ c, planned, actual }) => `
@@ -1175,7 +1189,7 @@ function renderDashboard() {
         <span class="${actual > planned ? "over-label" : "under-label"}">${actual > planned ? `${money(actual - planned)} over` : `${money(planned - actual)} under`}</span></div>
         <div class="bar bar-planned" role="img" aria-label="${esc(c.name)} planned ${money(planned)}"><i style="width:${Math.round((planned / maxBar) * 100)}%"></i></div>
         <div class="bar" role="img" aria-label="${esc(c.name)} actual ${money(actual)}"><i class="${actual > planned ? "over" : ""}" style="width:${Math.round((actual / maxBar) * 100)}%;background:${esc(c.color || "var(--accent)")}"></i></div>
-        <p class="hint">Planned ${money(planned)} · Actual ${money(actual)}</p>
+        <p class="hint">Planned ${money(planned)}${state.settings.rollover && planned !== c.limitMinor ? ` (${money(c.limitMinor)} + ${money(planned - c.limitMinor)} rolled over)` : ""} · Actual ${money(actual)}</p>
       </div>`).join("") : emptyState("No category activity this month yet.")}
     <h3>Where the month went</h3>
     <div class="donut-row">
@@ -1198,13 +1212,14 @@ function renderEnvelopes() {
   const month = viewMonth;
   return `<section class="card" id="envelopes-card" aria-label="Envelopes">
     <h2>Envelopes · ${monthLabel(month)}</h2>
+    ${monthNav()}
     <p class="muted">Each category is an envelope. ${mode === "actual" ? "Showing what you actually spent." : "Showing the budgeted amounts."}
     ${state.settings.rollover ? "Unspent money rolls into next month." : "Rollover is off, so each month starts fresh."}</p>
     ${(() => { const rb = remainingToBudget(state, month);
       return `<div class="remaining-headline">
         <span>Remaining to budget</span>
         <strong class="${rb.remainingMinor < 0 ? "over-label" : ""}">${money(rb.remainingMinor)}</strong>
-        <small>${money(rb.expectedMinor)} expected income − ${money(rb.budgetedMinor)} budgeted in envelopes${rb.remainingMinor < 0 ? ". That is more than expected income, so one envelope may need trimming." : " still to give a job."}</small>
+<small>${money(rb.expectedMinor)} expected income (your monthly template, whether it has arrived or not) − ${money(rb.budgetedMinor)} budgeted in envelopes${rb.remainingMinor < 0 ? ". That is more than expected income, so one envelope may need trimming." : " still to give a job."}</small>
       </div>`; })()}
     <div class="chips" role="group" aria-label="Envelope view">
       <button type="button" class="chip" data-action="envelope-mode" data-value="actual" aria-pressed="${mode === "actual"}">Actual</button>
@@ -1216,7 +1231,7 @@ function renderEnvelopes() {
       const pct = src.expectedMinor > 0 ? Math.min(100, Math.round((received / src.expectedMinor) * 100)) : 0;
       return `<div>
         <div class="row"><span class="grow"><strong>${esc(src.name)}</strong><br>
-          <span class="muted">${money(received)} received of ${money(src.expectedMinor)} expected</span></span>
+<span class="muted">${money(received)} received so far · ${money(src.expectedMinor)} expected each month (template)${received < src.expectedMinor ? ` · ${money(src.expectedMinor - received)} still expected` : " · fully received"}</span></span>
           <button type="button" class="btn btn-small" data-action="source-income" data-id="${src.id}">Add income</button>
           <button type="button" class="btn btn-small btn-ghost" data-action="delete-source" data-id="${src.id}" aria-label="Delete ${esc(src.name)}">Delete</button></div>
         <div class="bar" role="img" aria-label="${esc(src.name)} ${pct} percent received"><i style="width:${pct}%"></i></div>
@@ -1239,8 +1254,8 @@ function renderEnvelopes() {
       const entries = state.transactions.filter((tx) => tx.type === "spent" && tx.categoryId === c.id && tx.date.startsWith(month));
       return `<article class="envelope level-${st.level}">
         <div class="row"><span class="grow"><span class="cat-dot" style="background:${esc(c.color || "#2f6b4f")}" aria-hidden="true"></span><strong>${esc(catLabel(c))}</strong></span>
-        <span class="amount">${money(headline)}</span></div>
-        <p class="muted">${money(st.spentMinor)} spent of ${money(st.budgetMinor)} budget</p>
+<span class="amount">${money(headline)}<small class="amount-label">${mode === "actual" ? " spent" : " budgeted"}</small></span></div>
+<p class="muted">${money(st.spentMinor)} spent of ${money(st.budgetMinor)} budget${st.rolloverMinor > 0 ? `<br><span class="rollover-line">${money(st.baseMinor)} envelope + ${money(st.rolloverMinor)} rolled over from last month = ${money(st.budgetMinor)}</span>` : state.settings.rollover ? `<br><span class="rollover-line">${money(st.baseMinor)} envelope · nothing rolled over this month</span>` : ""}</p>
         <div class="bar" role="img" aria-label="${esc(c.name)} ${st.percent} percent of budget used">
           <i class="${st.level === "over" ? "over" : st.level === "near" ? "near" : ""}" style="width:${Math.min(100, st.percent)}%;background:${esc(c.color || "var(--accent)")}"></i></div>
         <p>${st.remainingMinor >= 0
@@ -1252,7 +1267,7 @@ function renderEnvelopes() {
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-category" data-id="${c.id}">Edit</button>
         </div>
         ${expandedCategory === c.id ? (entries.length ? entries.map((tx) => `
-          <div class="row"><span class="grow">${esc(tx.note || c.name)}<br><span class="muted">${tx.date}</span></span>
+          <div class="row"><span class="grow">${esc(tx.note || c.name)}<br><span class="muted">${friendlyDate(tx.date)}</span></span>
           <span class="amount">${money(tx.amountMinor)}</span>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-tx" data-id="${tx.id}">Edit</button>
           <button type="button" class="btn btn-small btn-ghost" data-action="delete-tx" data-id="${tx.id}">Delete</button></div>`).join("")
@@ -1301,10 +1316,13 @@ function renderCalendar() {
     <div class="cal-grid">
       ${weeks.flat().map((cell) => {
         const items = calendarItemsForDate(state, cell.date);
+        const actuals = actualEntriesForDate(state, cell.date);
+        const actualOut = actuals.filter((a) => a.signedMinor < 0).reduce((sum, a) => sum - a.signedMinor, 0);
+        const actualIn = actuals.filter((a) => a.signedMinor > 0).reduce((sum, a) => sum + a.signedMinor, 0);
         return `<div class="cal-cell ${cell.inMonth ? "" : "is-outside"} ${cell.date === todayISO() ? "is-today" : ""} ${cell.date === selectedCalendarDate ? "is-selected" : ""}">
           <button type="button" class="cal-daynum" data-action="cal-select" data-value="${cell.date}"
             aria-pressed="${cell.date === selectedCalendarDate}"
-            aria-label="Select ${cell.date}${items.length ? `, ${items.length} entr${items.length === 1 ? "y" : "ies"}` : ", nothing scheduled"}">${Number(cell.date.slice(8,10))}</button>
+aria-label="Select ${friendlyDate(cell.date)}${items.length ? `, ${items.length} scheduled` : ""}${actuals.length ? `, ${actuals.length} actual entr${actuals.length === 1 ? "y" : "ies"}` : ""}">${Number(cell.date.slice(8,10))}</button>
           <div class="cal-dots" aria-hidden="true">${[...new Set(items.map((i) => i.kind))]
             .map((k) => `<i class="dot-${k}"></i>`).join("")}</div>
           ${items.slice(0, 2).map((item) => item.source === "event"
@@ -1312,38 +1330,49 @@ function renderCalendar() {
             : item.source === "bill"
             ? `<button type="button" class="cal-item kind-bill ${item.done ? "is-done" : ""}" data-action="edit-bill" data-id="${item.id}">${esc(item.title)}</button>`
             : `<span class="cal-item kind-${item.kind} ${item.done ? "is-done" : ""}">${esc(item.title)}</span>`).join("")}
-          ${items.length > 2 ? `<span class="cal-more">+${items.length - 2} more</span>` : ""}
+${items.length > 2 ? `<span class="cal-more">+${items.length - 2} more scheduled</span>` : ""}
+          ${actuals.length ? `<span class="cal-actual" aria-hidden="true">${actualOut ? `−${money(actualOut)}` : ""}${actualOut && actualIn ? " · " : ""}${actualIn ? `+${money(actualIn)}` : ""}</span>
+          ${actuals.slice(0, 1).map((a) => `<span class="cal-item kind-actual">${esc(a.title)} ${a.signedMinor >= 0 ? "+" : "−"}${money(a.amountMinor)}</span>`).join("")}` : ""}
         </div>`;
       }).join("")}
     </div>
     ${(() => { const ct = calendarMonthTotals(state, calendarMonth);
-      return `<div class="remaining-headline">
-        <span>Scheduled in ${monthLabel(calendarMonth)}</span>
-        <strong>${money(ct.scheduledOutMinor)} out</strong>
-        <small>${ct.count} scheduled item${ct.count === 1 ? "" : "s"}${ct.scheduledIncomeMinor ? ` · ${money(ct.scheduledIncomeMinor)} income expected` : ""}</small>
+      return `<div class="remaining-headline cal-month-totals">
+        <span>${monthLabel(calendarMonth)} so far (actual)</span>
+        <strong>${money(ct.actualInMinor)} in · ${money(ct.actualOutMinor)} out · ${money(ct.actualLeftMinor)} left</strong>
+        <small>Scheduled: ${money(ct.scheduledOutMinor)} out across ${ct.count} item${ct.count === 1 ? "" : "s"}${ct.scheduledIncomeMinor ? ` · ${money(ct.scheduledIncomeMinor)} income expected` : ""}. Actual is money that really moved; scheduled is the plan.</small>
       </div>
       ${foldOpen("cal-totals", "Weekly totals & legend", "", false, false)}
       <ul class="week-totals">${ct.weeks.map((w) =>
         `<li><span>Week ${w.week}</span><strong>${money(w.outMinor)} out</strong>${w.incomeMinor ? `<small>${money(w.incomeMinor)} in</small>` : ""}</li>`).join("")}</ul>`; })()}
     <ul class="legend cal-legend">
-      ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
-        `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label}</li>`).join("")}
+${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
+        `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label} (scheduled)</li>`).join("")}
+      <li><i class="cal-dot dot-actual" aria-hidden="true"></i>Actual entry (already happened)</li>
     </ul>
     ${foldClose()}
     <p class="hint">Tap any date to select it and see that day below. Tap an entry to edit, mark done, or delete it.</p>
-    <div class="cal-selected-day" aria-live="polite">
+    <div class="cal-selected-day" id="cal-selected-day" aria-live="polite">
       <h3>${selectedLabel}${selectedCalendarDate === todayISO() ? " · today" : ""}</h3>
+      ${(() => { const actuals = actualEntriesForDate(state, selectedCalendarDate);
+        return `<h4>Actual entries</h4>${actuals.length ? actuals.map((a) => `
+          <div class="row"><span class="grow"><i class="cal-dot dot-actual" aria-hidden="true"></i><strong>${esc(a.title)}</strong>
+            <span class="badge">Actual</span><br><span class="muted">${esc(a.type)}</span></span>
+            <span class="amount">${a.signedMinor >= 0 ? "+" : "−"} ${money(a.amountMinor)}</span>
+            <button type="button" class="btn btn-small btn-ghost" data-action="edit-tx" data-id="${a.id}">Edit</button></div>`).join("")
+          : '<p class="muted">No actual entries on this day yet.</p>'}`; })()}
+      <h4>Scheduled</h4>
       ${selectedItems.length ? selectedItems.map((item) => `
         <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
           <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
           <span class="muted">${item.amountMinor ? money(item.amountMinor) : "No amount"}${item.done ? " · done" : ""}</span></span>
           ${item.source === "event" ? `<button type="button" class="btn btn-small ${item.done ? "btn-soft" : ""}" data-action="toggle-event" data-id="${item.id}">${item.done ? "Undo done" : "Done"}</button>
             <button type="button" class="btn btn-small btn-ghost" data-action="edit-event" data-id="${item.id}">Edit</button>`
-          : item.source === "bill" ? `${item.done ? "" : `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${item.id}">Paid</button>`}
+          : item.source === "bill" ? `${item.done ? "" : `<button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${item.id}">Mark paid</button>`}
             <button type="button" class="btn btn-small btn-ghost" data-action="edit-bill" data-id="${item.id}">Edit</button>`
           : item.source === "debt" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${item.id}">Pay minimum</button>` : ""}
         </div>`).join("")
-      : `<p class="muted">Nothing scheduled on this day. A clear day is a good day.</p>`}
+      : `<p class="muted">Nothing scheduled on this day.</p>`}
       <div class="action-pair cal-add-pair">
         <button type="button" class="btn btn-big" data-action="cal-add-date" data-value="${selectedCalendarDate}">+ Add on this date</button>
         <button type="button" class="btn btn-big btn-soft" data-action="cal-add" data-value="${selectedCalendarDate}">Add calendar entry</button>
@@ -1356,7 +1385,7 @@ function renderCalendar() {
         <span class="muted">${friendlyDate(item.date)}${item.amountMinor ? ` · ${money(item.amountMinor)}` : ""}${item.done ? " · done" : ""}</span></span>
         ${item.source === "event" ? `<button type="button" class="btn btn-small ${item.done ? "btn-soft" : ""}" data-action="toggle-event" data-id="${item.id}">${item.done ? "Undo done" : "Done"}</button>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-event" data-id="${item.id}">Edit</button>`
-        : item.source === "bill" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${item.id}">Paid</button>`
+        : item.source === "bill" && !item.done ? `<button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${item.id}">Mark paid</button>`
         : item.source === "debt" && !item.done ? `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${item.id}">Pay minimum</button>` : ""}
       </div>`).join("") : emptyState("Nothing on the calendar in the next 30 days.")}
     ${foldClose()}
@@ -1369,16 +1398,17 @@ function renderLifeGoals() {
   const label = { "not-started": "Not started", "in-progress": "In progress", done: "Done" };
   return `${foldOpen("life-goals-card", "Everyday goals", "Small steady things — money or not", true)}
     <p class="muted">Small things that make life feel steadier. Some may have a money side, most need none.
+      Tap a status pill (↻) to move a goal from Not started to In progress to Done.
       ${counts["not-started"]} not started · ${counts["in-progress"]} in progress · ${counts.done} done.
       ${lifeGoalMonthlyTotal(state) ? `Monthly contributions across goals: <strong>${money(lifeGoalMonthlyTotal(state))}</strong>.` : ""}</p>
     ${state.lifeGoals.length ? state.lifeGoals.map((g) => `
       <div class="row"><span class="grow"><strong>${esc(g.title)}</strong><br>
-        <span class="muted">${g.targetDate ? `By ${g.targetDate}` : "No date set"}${g.note ? ` · ${esc(g.note)}` : ""}</span>
+        <span class="muted">${g.targetDate ? `By ${friendlyDate(g.targetDate)}` : "No date set"}${g.note ? ` · ${esc(g.note)}` : ""}</span>
         ${(() => { const m = lifeGoalMoney(g); return m.hasMoney
           ? `<br><span class="muted">${money(m.savedMinor)} of ${money(m.targetMinor)} (${m.percent}%)${m.monthlyMinor ? ` · ${money(m.monthlyMinor)} a month` : ""}${m.neededMonthlyMinor ? ` · about ${money(m.neededMonthlyMinor)} a month reaches it in time` : m.leftMinor === 0 ? " · target reached" : ""}</span>`
           : ""; })()}</span>
         <button type="button" class="status-pill status-${g.status}" data-action="cycle-life-goal" data-id="${g.id}"
-          aria-label="Status ${label[g.status]}. Tap to change.">${label[g.status]}</button>
+          aria-label="Status ${label[g.status]}. Tap to change status.">${label[g.status]} <span aria-hidden="true">↻</span></button>
         <button type="button" class="btn btn-small btn-ghost" data-action="edit-life-goal" data-id="${g.id}">Edit</button>
         <button type="button" class="btn btn-small btn-ghost" data-action="delete-life-goal" data-id="${g.id}">Delete</button>
       </div>`).join("") : emptyState("No everyday goals yet. One small one is plenty.")}
@@ -1450,10 +1480,10 @@ function renderPlan() {
       ${sortedBills.length ? sortedBills.map((b) => `
         <div class="row">
           <span class="grow"><strong>${esc(b.name)}</strong> · ${money(b.amountMinor)}<br>
-          <span class="muted">${b.paid ? `Paid ${b.paidAt || ""}` : `Due ${friendlyDate(b.dueDate)}`}${b.repeat && b.repeat !== "none" ? ` · repeats ${esc(b.repeat)}` : ""}</span>
+          <span class="muted">${b.paid ? `Paid on ${friendlyDate(b.paidAt || b.dueDate)}` : `Due ${friendlyDate(b.dueDate)}`}${b.repeat && b.repeat !== "none" ? ` · repeats ${esc(b.repeat)}` : ""}</span>
           ${!b.paid && b.dueDate < todayISO() ? '<span class="badge badge-overdue">Overdue</span>' : ""}
-          ${b.paid ? '<span class="badge badge-done">Paid</span>' : ""}</span>
-          ${b.paid ? "" : `<button type="button" class="btn btn-small" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Paid</button>`}
+          ${b.paid ? '<span class="badge badge-done badge-paid-state">✓ Paid</span>' : ""}</span>
+          ${b.paid ? "" : `<button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Mark paid</button>`}
           <button type="button" class="btn btn-small btn-soft" data-action="edit-bill" data-id="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button>
           <button type="button" class="btn btn-small btn-ghost" data-action="delete-bill" data-id="${b.id}" aria-label="Delete ${esc(b.name)}">Delete</button>
         </div>`).join("") : '<p class="empty">No bills yet. Add one below.</p>'}
@@ -1524,11 +1554,11 @@ function renderPlan() {
             const due = state.bills.filter((b) => !b.paid && b.dueDate === date);
             const isPayday = state.account.nextPayday === date;
             return `<div class="cal-day ${date === todayISO() ? "is-today" : ""} ${due.length ? "has-bill" : ""} ${isPayday ? "is-payday" : ""}"
-              title="${date}${due.length ? ": " + due.map((b) => esc(b.name)).join(", ") : ""}${isPayday ? " · Payday" : ""}">
+              title="${friendlyDate(date)}${due.length ? ": " + due.map((b) => esc(b.name)).join(", ") : ""}${isPayday ? " · Payday" : ""}">
               <span>${new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" })}</span>
               <strong>${Number(date.slice(8, 10))}</strong>
               <span class="cal-mark" aria-hidden="true">${due.length ? "●" : isPayday ? "★" : ""}</span>
-              <span class="sr-only">${date}${due.length ? `, bills: ${due.map((b) => esc(b.name)).join(", ")}` : ""}${isPayday ? ", payday" : ""}</span>
+              <span class="sr-only">${friendlyDate(date)}${due.length ? `, bills: ${due.map((b) => esc(b.name)).join(", ")}` : ""}${isPayday ? ", payday" : ""}</span>
             </div>`;
           }).join("")}
         </div>
@@ -1563,7 +1593,7 @@ function renderPlan() {
         <p><button class="btn btn-ghost btn-block" type="submit">Add category</button></p>
       </form>
       <button type="button" class="btn btn-ghost btn-block" data-action="close-month">Close this month (save snapshot)</button>
-      ${state.monthSnapshots.length ? `<p class="hint">Saved months: ${state.monthSnapshots.map((m) => esc(m.month)).join(", ")}</p>` : ""}
+      ${state.monthSnapshots.length ? `<p class="hint">Saved months: ${state.monthSnapshots.map((m) => esc(monthLabel(m.month))).join(", ")}</p>` : ""}
     ${foldClose()}`;
 }
 
@@ -1577,7 +1607,8 @@ function renderGoals() {
     <div class="subnav-slot" data-group="goals"></div>
     <section class="card" id="savings-card">
       <h2>Savings funds</h2>
-      <p class="muted">${money(totalSaved)} saved${totalTarget ? ` of ${money(totalTarget)} across ${state.goals.length} fund${state.goals.length === 1 ? "" : "s"}` : ""}.</p>
+<p class="muted">${money(totalSaved)} saved${totalTarget ? ` of ${money(totalTarget)} across ${state.goals.length} fund${state.goals.length === 1 ? "" : "s"}` : ""}.
+      "Planned this period" is the amount reserved in your safe number until payday; monthly pace below is a longer-term guide, so the two can differ.</p>
       ${state.goals.length ? state.goals.map((g) => {
         const pct = g.targetMinor > 0 ? Math.min(100, Math.round((g.savedMinor / g.targetMinor) * 100)) : 0;
         const plannedLeft = Math.max(0, g.plannedMinor - g.plannedMovedMinor);
@@ -1592,7 +1623,7 @@ function renderGoals() {
             ${(() => { const pace = savingsPace(state, g);
               if (pace.done) return '<p class="hint"><span class="badge badge-done">On track</span> Target reached.</p>';
               if (!pace.perMonthMinor) return '<p class="hint">Add a target date and PayClear will work out a monthly amount.</p>';
-              return `<p class="hint">To reach this by ${g.targetDate}, about <strong>${money(pace.perMonthMinor)} a month</strong> for ${pace.months} month${pace.months === 1 ? "" : "s"}.
+              return `<p class="hint">To reach this by ${friendlyDate(g.targetDate)}, about <strong>${money(pace.perMonthMinor)} a month</strong> for ${pace.months} month${pace.months === 1 ? "" : "s"}.
                 ${pace.onTrack
                   ? '<span class="badge badge-done">On track</span>'
                   : `<span class="badge">A little behind pace</span> <span class="muted">${money(pace.contributedMinor)} moved in the last 30 days. No guilt, just information.</span>`}</p>`; })()}
@@ -1609,7 +1640,7 @@ function renderGoals() {
             </div>
             ${(() => { const hist = state.transactions.filter((tx) => tx.type === "savings" && tx.goalId === g.id);
               return hist.length ? `<details><summary>Contribution history (${hist.length})</summary>
-                ${hist.map((tx) => `<div class="row"><span class="grow">${tx.date} · ${esc(tx.note || "Saved")}</span>
+                ${hist.map((tx) => `<div class="row"><span class="grow">${friendlyDate(tx.date)} · ${esc(tx.note || "Saved")}</span>
                   <span class="amount">+ ${money(tx.amountMinor)}</span>
                   <button type="button" class="btn btn-small btn-ghost" data-action="delete-tx" data-id="${tx.id}" aria-label="Delete this contribution">Delete</button></div>`).join("")}
               </details>` : ""; })()}
@@ -1640,9 +1671,10 @@ function renderGoals() {
         return ds.activeCount || ds.paymentsCount ? `<div class="insight-grid kpi-grid">
           <div class="insight"><span>Total debt</span><strong>${money(ds.totalMinor)}</strong><small>across ${ds.activeCount} debt${ds.activeCount === 1 ? "" : "s"}</small></div>
           <div class="insight"><span>Monthly minimums</span><strong>${money(ds.minimumsMinor)}</strong><small>counted in your safe number</small></div>
-          <div class="insight"><span>Payments logged</span><strong>${ds.paymentsCount}</strong><small>${money(ds.paymentsTotalMinor)} paid so far${ds.lastPaymentDate ? ` · last ${ds.lastPaymentDate}` : ""}</small></div>
+          <div class="insight"><span>Payments logged</span><strong>${ds.paymentsCount}</strong><small>${money(ds.paymentsTotalMinor)} paid so far${ds.lastPaymentDate ? ` · last ${friendlyDate(ds.lastPaymentDate)}` : ""}</small></div>
         </div>` : ""; })()}
-      <p class="muted">Choose an order. Minimums are always counted in your safe number.</p>
+<p class="muted">Choose an order. Minimums due <strong>before payday</strong> are counted in your safe number;
+      a minimum due after payday joins the safe number once that payday passes. Monthly minimums below add up every debt, whichever side of payday they fall.</p>
       <div class="chips" role="group" aria-label="Debt payoff order">
         <button type="button" class="chip" data-action="debt-strategy" data-value="interest" aria-pressed="${debtStrategy === "interest"}">Highest interest first</button>
         <button type="button" class="chip" data-action="debt-strategy" data-value="smallest" aria-pressed="${debtStrategy === "smallest"}">Smallest balance first</button>
@@ -1659,7 +1691,7 @@ function renderGoals() {
         </div>
         ${(() => { const hist = state.transactions.filter((tx) => tx.type === "debt" && tx.debtId === d.id);
           return hist.length ? `<details><summary>Payment history for ${esc(d.name)} (${hist.length})</summary>
-            ${hist.map((tx) => `<div class="row"><span class="grow">${tx.date} · ${esc(tx.note || "Payment")}</span>
+            ${hist.map((tx) => `<div class="row"><span class="grow">${friendlyDate(tx.date)} · ${esc(tx.note || "Payment")}</span>
               <span class="amount">${money(tx.amountMinor)}</span>
               <button type="button" class="btn btn-small btn-ghost" data-action="delete-tx" data-id="${tx.id}" aria-label="Delete this payment">Delete</button></div>`).join("")}
           </details>` : ""; })()}`).join("") : emptyState('No debt listed. Lovely.')}
@@ -1675,7 +1707,7 @@ function renderGoals() {
           <label class="field" for="debt-extra-input">Or type an extra monthly amount</label>
           <input id="debt-extra-input" type="number" inputmode="decimal" min="0" step="1" value="${toMajor(debtExtraMinor)}">
           <p id="debt-projection-result">With ${money(debtExtraMinor)} extra to <strong>${esc(boosted.order[0] || "")}</strong> first:
-            <strong>${fmtMonths(boosted.months)}</strong>${sim.payoffDate ? `, debt-free around <strong>${sim.payoffDate}</strong>` : ""}${boosted.months && base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} month${sim.monthsSaved === 1 ? "" : "s"}` : ""}.</p>
+            <strong>${fmtMonths(boosted.months)}</strong>${sim.payoffDate ? `, debt-free around <strong>${friendlyDate(sim.payoffDate)}</strong>` : ""}${boosted.months && base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} month${sim.monthsSaved === 1 ? "" : "s"}` : ""}.</p>
           <p class="hint">A simple estimate using the interest rates you entered. It is a planning guide, not advice.</p>
         </div>${foldClose()}`;
       })() : ""}
@@ -1742,10 +1774,14 @@ function renderAppearance() {
     <h2>Appearance</h2>
     <p class="muted">Pick a colour theme — it changes straight away, in light and dark.
     Current theme: <strong>${esc(current.label)}</strong>.${state.settings.demo ? " Trying themes is free in the demo." : ""}</p>
+    <div class="appearance-full">
     ${themeSwatches()}
     <p class="hint">${Object.values(COLOR_THEMES).map((th) => esc(th.label)).join(" · ")}</p>
     <p class="field">Light or dark</p>
     ${themeModeChips()}
+    </div>
+    <p class="hint appearance-desktop-note">Theme swatches and light/dark are in the sidebar (Appearance),
+    so they are not repeated here. Custom accent below still applies everywhere.</p>
     <label class="field" for="set-custom-accent">Custom accent colour</label>
     <input id="set-custom-accent" name="customAccent" type="color" value="${esc(state.settings.customAccent || current.vars["--accent"])}">
     <p class="hint">The theme sets the whole palette. A custom accent recolours highlights like the ring and buttons.
@@ -1760,7 +1796,7 @@ function renderMore() {
   const maxMonth = Math.max(1, ...months.map((m) => m.spentMinor + m.billsMinor));
   const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const catName = (id) => state.categories.find((c) => c.id === id)?.name || "Other";
-  const etsy = (state.settings.etsyLink || ETSY_LINK || "").trim();
+  const etsy = etsyUrl();
   const baseUrl = window.location.href;
   const myPersonalLink = personalSpaceId ? personalLink(baseUrl, personalSpaceId) : "";
   const currentPersonalLink = SPACE_ID && SPACE_ID !== "demo" && !SPACE_ID.startsWith("acct-") ? personalLink(baseUrl, SPACE_ID) : "";
@@ -1768,8 +1804,9 @@ function renderMore() {
 
   const ins = insights(state);
   const filteredAll = filterTransactions(state, historyFilter);
-  const filtered = historyMonth === "all" ? filteredAll
-    : filteredAll.filter((tx) => tx.date.startsWith(historyMonth));
+  const filtered = (historyMonth === "all" ? filteredAll
+    : filteredAll.filter((tx) => tx.date.startsWith(historyMonth)))
+    .slice().sort((a, b) => b.date.localeCompare(a.date)); // newest first, chronological
   const histStats = transactionStats(filtered);
   $("#tab-more").innerHTML = `
     <div class="subnav-slot" data-group="more"></div>
@@ -1785,7 +1822,7 @@ function renderMore() {
           <li class="${step.done ? "is-done" : ""}">
             <span class="setup-check" aria-hidden="true">${step.done ? "✓" : "○"}</span>
             <span class="grow">${esc(step.label)}${step.id === "income" && state.settings.payFrequency !== "irregular"
-              ? `<br><span class="muted">Next paydays: ${nextPaydays(state, 3).join(" · ")}</span>` : ""}</span>
+              ? `<br><span class="muted">Next paydays: ${nextPaydays(state, 3).map((d) => friendlyDate(d)).join(" · ")}</span>` : ""}</span>
             <button type="button" class="btn btn-small btn-ghost" data-action="goto-section"
               data-value="${links[step.id][0]}" data-id="${links[step.id][1]}">${step.done ? "Review" : "Set up"}</button>
           </li>`).join("")}</ol>`; })()}
@@ -1841,13 +1878,16 @@ function renderMore() {
       <div class="chips"><button type="button" class="chip" data-action="history-all" aria-pressed="${historyMonth === "all"}">All months</button></div>
       <div class="insight-grid kpi-grid">
         <div class="insight"><span>Entries</span><strong>${histStats.count}</strong><small>${historyMonth === "all" ? "all time" : monthLabel(historyMonth)}</small></div>
-        <div class="insight"><span>Total</span><strong>${money(histStats.totalMinor)}</strong><small>all shown entries</small></div>
-        <div class="insight"><span>Average entry</span><strong>${money(histStats.averageMinor)}</strong><small>per entry shown</small></div>
+        <div class="insight"><span>Money in</span><strong>+ ${money(histStats.moneyInMinor)}</strong><small>${histStats.inCount} entr${histStats.inCount === 1 ? "y" : "ies"} in</small></div>
+        <div class="insight"><span>Money out</span><strong>− ${money(histStats.moneyOutMinor)}</strong><small>${histStats.outCount} entr${histStats.outCount === 1 ? "y" : "ies"} out</small></div>
+        <div class="insight"><span>Net</span><strong>${histStats.netMinor < 0 ? "− " : "+ "}${money(Math.abs(histStats.netMinor))}</strong><small>in minus out, shown entries</small></div>
+        <div class="insight"><span>Average money out</span><strong>${money(histStats.averageOutMinor)}</strong><small>per out-entry shown</small></div>
       </div>
-      <p class="muted">${filtered.length} entr${filtered.length === 1 ? "y" : "ies"} shown. Tap Edit to fix any entry.</p>
+<p class="muted">${filtered.length} entr${filtered.length === 1 ? "y" : "ies"} shown, newest first.
+      Showing ${historyMonth === "all" ? "all months" : monthLabel(historyMonth)} only — pick a month or All months to change. Tap Edit to fix any entry.</p>
       ${filtered.length ? filtered.slice(0, 50).map((tx) => `
-        <div class="row"><span class="grow"><strong>${esc(tx.note || catName(tx.categoryId))}</strong><br>
-          <span class="muted">${tx.date} · ${tx.type === "untracked" ? "Untracked difference" : tx.type === "bill" ? "Bill paid" : tx.type === "income" ? "Income" : tx.type === "savings" ? "Savings transfer" : tx.type === "debt" ? "Debt payment" : esc(catName(tx.categoryId))}</span></span>
+        <div class="row history-row"><span class="grow"><strong>${esc(tx.note || catName(tx.categoryId))}</strong><br>
+          <span class="muted">${friendlyDate(tx.date)} · ${tx.type === "untracked" ? "Untracked difference" : tx.type === "bill" ? "Bill paid" : tx.type === "income" ? "Income" : tx.type === "savings" ? "Savings transfer" : tx.type === "debt" ? "Debt payment" : esc(catName(tx.categoryId))}</span></span>
           <span class="amount">${tx.type === "income" || (tx.type === "untracked" && tx.signedMinor > 0) ? "+" : "−"} ${money(tx.amountMinor)}</span>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-tx" data-id="${tx.id}" aria-label="Edit ${esc(tx.note || "entry")}">Edit</button></div>`).join("")
       : emptyState("Nothing matches. Try a different search, or clear the filters.")}
@@ -1879,7 +1919,7 @@ function renderMore() {
         <h3>Income vs spending by month</h3>
         ${ym.map((m, i) => `
           <div class="paired">
-            <div class="row"><span class="grow"><strong>${MONTH_NAMES[i]}</strong></span>
+            <div class="row"><span class="grow"><strong>${MONTH_NAMES[i]}</strong>${viewYear === new Date().getFullYear() && i === new Date().getMonth() ? ' <span class="badge">Current month — partial</span>' : ""}</span>
             <span class="${m.netMinor < 0 ? "over-label" : "under-label"}">Net ${money(m.netMinor)}</span></div>
             <div class="bar" role="img" aria-label="${MONTH_NAMES[i]} income ${money(m.incomeMinor)}"><i style="width:${Math.round((m.incomeMinor / maxY) * 100)}%"></i></div>
             <div class="bar" role="img" aria-label="${MONTH_NAMES[i]} spending ${money(m.spentMinor + m.billsMinor)}"><i class="over" style="width:${Math.round(((m.spentMinor + m.billsMinor) / maxY) * 100)}%"></i></div>
@@ -1888,7 +1928,7 @@ function renderMore() {
         <details><summary>Month-by-month numbers</summary>
           <div class="table-scroll"><table>
             <thead><tr><th>Month</th><th>Income</th><th>Spent</th><th>Bills</th><th>Saved</th><th>Debt</th><th>Net</th></tr></thead>
-            <tbody>${ym.map((m, i) => `<tr><td>${MONTH_NAMES[i]}</td><td>${money(m.incomeMinor)}</td><td>${money(m.spentMinor)}</td><td>${money(m.billsMinor)}</td><td>${money(m.savedMinor)}</td><td>${money(m.debtMinor)}</td><td>${money(m.netMinor)}</td></tr>`).join("")}</tbody>
+<tbody>${ym.map((m, i) => `<tr><td>${MONTH_NAMES[i]}${viewYear === new Date().getFullYear() && i === new Date().getMonth() ? " (partial)" : ""}</td><td>${money(m.incomeMinor)}</td><td>${money(m.spentMinor)}</td><td>${money(m.billsMinor)}</td><td>${money(m.savedMinor)}</td><td>${money(m.debtMinor)}</td><td>${money(m.netMinor)}</td></tr>`).join("")}</tbody>
           </table></div>
         </details>
         <h3>Top categories</h3>
@@ -2020,9 +2060,6 @@ function renderMore() {
         <h3>Feel</h3>
         <label class="check-row"><input type="checkbox" name="celebrations" ${state.settings.celebrations ? "checked" : ""}>
           Small celebration when a bill is paid or a goal moves</label>
-        <label class="field" for="set-etsy">Etsy shop link (demo mode)</label>
-        <input id="set-etsy" name="etsyLink" type="url" placeholder="Paste your Etsy link here" value="${esc(etsy)}">
-        <p class="hint">Shown in demo mode only. Leave blank until you add your real link.</p>
         <p><button class="btn btn-block" type="submit">Save settings</button></p>
       </form>
       ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install PayClear on this device</button>' : ""}
@@ -2064,24 +2101,21 @@ function renderMore() {
         <button type="button" class="btn btn-soft btn-block" data-action="load-demo">${state.settings.demo ? "Reset demo data" : "Load demo data"}</button>
         ${etsy
           ? `<a class="btn btn-ghost btn-block" style="text-align:center;text-decoration:none" href="${esc(etsy)}" target="_blank" rel="noopener">Visit our Etsy shop</a>`
-          : '<p class="hint">Etsy link placeholder: add your real shop link in Settings above and it will appear here.</p>'}
+          : ''}
       </div>
     ${foldClose()}
 
     ${foldOpen("about-card", "About PayClear", "Privacy, installing and shortcuts", true)}
-      <p>PayClear shows one clear number: what is safe to spend until payday. No bank connection, no analytics. It works offline after the first load.</p>
-      <h3>Your account and your data</h3>
-      <p class="muted">Online, you log in with an email and password. Only those login details are
-      stored on the server, and your password is stored scrambled (hashed), never as plain text.
-      Your budget itself is never uploaded: it lives in your private local data (IndexedDB) on this
-      device, in a space tied to your account, so two accounts on one browser never mix.
-      The one exception is a short share link you create yourself — that snapshot is stored on the
-      server for 30 days so the other person can open it, then deleted.
-      The offline file copy has no login at all; it just opens. Forgot your password? Your
-      recovery code (shown once when you created your account, or made any time in
-      More &gt; Your account) lets you set a new one. There is no reset email yet, so keep
-      that code safe — lost password and lost code means the account cannot be recovered.</p>
-      <p class="muted">PayClear is a planning tool, not financial or medical advice. For big money decisions, a qualified adviser can help.</p>
+      <p>PayClear shows one clear number: what is safe to spend until payday. No bank connection. Works offline after the first load.</p>
+      <h3>Your data, in short</h3>
+      <ul class="shortcut-list">
+        <li>Your budget stays on this device. It is not uploaded.</li>
+        <li>Online, only your email and a scrambled password are stored, so you can log in.</li>
+        <li>Exception: a short share link you make yourself stores that snapshot for 30 days, then deletes it.</li>
+        <li>The offline copy has no login. It just opens.</li>
+        <li>Forgot your password? Use your recovery code. There is no reset email, so keep the code safe.</li>
+      </ul>
+      <p class="muted">PayClear is a planning tool, not financial or medical advice.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
         ? "Tap the install button in Settings above, then PayClear lives on your home screen and works offline."
@@ -2123,13 +2157,12 @@ function render() {
     const left = demoChangesLeft(demoUsed);
     const url = etsyUrl();
     demoBanner.innerHTML = left > 0
-      ? `<span><strong>Demo</strong> · ${left} of ${DEMO_CHANGE_LIMIT} free changes left. Sample numbers, not yours.</span>
-         <button type="button" class="btn btn-small" data-action="demo-reset">Reset demo</button>
-         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">Start with my numbers</button>`
-      : `<span><strong>Demo</strong> · free changes used up. Looking around is still free.</span>
-         ${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version on Etsy</a>`
-               : `<span>Get the full version on Etsy to keep editing.</span>`}
-         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">Start with my numbers</button>`;
+      ? `<span class="demo-banner-text"><strong>Demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.</span>
+         <span class="demo-banner-actions"><button type="button" class="btn btn-small" data-action="demo-reset">Reset</button>
+         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
+      : `<span class="demo-banner-text"><strong>Demo</strong> · free changes used up. Looking around is still free; resetting does not refill changes.</span>
+         <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
+         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`;
   }
 
   const shareBanner = $("#share-banner");
@@ -2418,6 +2451,7 @@ document.addEventListener("click", async (e) => {
   }
   else if (action === "open-track") openTrack();
   else if (action === "view-month") { viewMonth = value; render(); }
+  else if (action === "view-month-shift") { viewMonth = shiftMonth(viewMonth, Number(value)); render(); }
   else if (action === "view-year") { viewMonth = shiftMonth(viewMonth, Number(value) * 12); render(); }
   else if (action === "history-month") { historyMonth = value; render(); }
   else if (action === "history-year") {
@@ -2433,9 +2467,11 @@ document.addEventListener("click", async (e) => {
     selectedCalendarDate = value;
     calendarMonth = value.slice(0, 7);
     render();
-    announce(`Selected ${value}.`);
+    announce(`Selected ${friendlyDate(value)}.`);
     document.querySelector(`[data-action="cal-select"][data-value="${value}"]`)
       ?.focus({ preventScroll: true });
+    // Bring the day detail into view, especially on phones.
+    document.getElementById("cal-selected-day")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   else if (action === "cal-add-date") openTrack("spending", { date: value });
   else if (action === "cal-add") openCalendarAdd(value);
@@ -2604,7 +2640,6 @@ function bindForms() {
       s.settings.irregularIncome = f.get("irregular") === "on";
       s.settings.celebrations = f.get("celebrations") === "on";
       s.settings.rollover = f.get("rollover") === "on";
-      s.settings.etsyLink = String(f.get("etsyLink") || "").trim();
       if (f.get("customAccent") !== null) s.settings.customAccent = String(f.get("customAccent") || "");
       if (f.get("frequency")) {
         s.settings.payFrequency = f.get("frequency");
@@ -2646,7 +2681,7 @@ function bindForms() {
     const out = document.getElementById("debt-projection-result");
     if (out) out.innerHTML = `With ${money(debtExtraMinor)} extra to <strong>${esc(sim.boosted.order[0] || "")}</strong> first: ` +
       `<strong>${sim.boosted.months === null ? "not clearing at this pace" : sim.boosted.months + " month" + (sim.boosted.months === 1 ? "" : "s")}</strong>` +
-      (sim.payoffDate ? `, debt-free around <strong>${sim.payoffDate}</strong>` : "") +
+      (sim.payoffDate ? `, debt-free around <strong>${friendlyDate(sim.payoffDate)}</strong>` : "") +
       (sim.boosted.months && sim.base.months ? `, saving about ${money(sim.interestSavedMinor)} interest and ${sim.monthsSaved} months.` : ".");
   };
   if (debtExtra) debtExtra.addEventListener("input", () => {

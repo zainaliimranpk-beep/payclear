@@ -1,7 +1,7 @@
 // PayClear core logic. Pure functions, shared by the app and the tests.
 // All money is integer minor units (e.g. 3750 = 37.50).
 
-export const ETSY_LINK = ""; // Set the real Etsy shop link here, or in Settings. No placeholder URL is invented.
+export const ETSY_LINK = ""; // Seller: set the real Etsy shop link here. No placeholder URL is invented, and buyers never see an admin field for it.
 
 export function toMinor(major) {
   const n = Number(major);
@@ -44,6 +44,18 @@ export function daysBetween(fromISO, toISO) {
   const a = new Date(`${fromISO}T12:00:00`);
   const b = new Date(`${toISO}T12:00:00`);
   return Math.round((b - a) / 86400000);
+}
+
+// Friendly, plain-language date for the UI (never raw ISO in visible text).
+export function friendlyDateLabel(iso, today = todayISO()) {
+  if (!iso) return "";
+  const nice = new Date(`${iso}T12:00:00`).toLocaleDateString(undefined,
+    { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  if (iso === today) return `today (${nice})`;
+  if (iso === addDaysISO(today, 1)) return `tomorrow (${nice})`;
+  if (iso === addDaysISO(today, -1)) return `yesterday (${nice})`;
+  if (iso < today) return `overdue · was due ${nice}`;
+  return nice;
 }
 
 export function uid() {
@@ -827,10 +839,14 @@ export function incomeReceivedForSource(state, sourceId, monthPrefix) {
 
 export function envelopeStatus(state, category, monthPrefix) {
   const spentMinor = categoryActuals(state, monthPrefix)[category.id] || 0;
+  const baseMinor = category.limitMinor || 0;
   const budgetMinor = rolledLimit(state, category, monthPrefix);
+  // Rollover is shown explicitly in the UI ("$320 + $110 rolled over = $430")
+  // so the budget number always reconciles with the envelope's own limit.
+  const rolloverMinor = state.settings.rollover ? Math.max(0, budgetMinor - baseMinor) : 0;
   const remainingMinor = budgetMinor - spentMinor;
   const percent = budgetMinor > 0 ? Math.round((spentMinor / budgetMinor) * 100) : (spentMinor > 0 ? 100 : 0);
-  return { spentMinor, budgetMinor, remainingMinor, percent,
+  return { spentMinor, budgetMinor, baseMinor, rolloverMinor, remainingMinor, percent,
     level: remainingMinor < 0 ? "over" : percent >= 80 ? "near" : "ok" };
 }
 
@@ -973,6 +989,24 @@ export function deleteCalendarEvent(state, eventId) {
   return ev;
 }
 
+// Signed value of a transaction: money in is positive, money out negative.
+export function signedTxMinor(tx) {
+  if (tx.type === "income") return tx.amountMinor;
+  if (tx.type === "untracked") return tx.signedMinor || 0;
+  return -tx.amountMinor;
+}
+
+// Actual money that really moved on a date (from history), as opposed to
+// scheduled calendar items. The calendar shows both, clearly labelled.
+export function actualEntriesForDate(state, date) {
+  return state.transactions
+    .filter((tx) => tx.date === date)
+    .map((tx) => ({ id: tx.id, type: tx.type, title: tx.note || tx.type,
+      amountMinor: tx.amountMinor, signedMinor: signedTxMinor(tx), date: tx.date,
+      categoryId: tx.categoryId }))
+    .sort((a, b) => Math.abs(b.signedMinor) - Math.abs(a.signedMinor));
+}
+
 export function calendarItemsForDate(state, date) {
   const items = [];
   for (const b of state.bills) if (b.dueDate === date)
@@ -1028,7 +1062,18 @@ export function archiveYear(state, year) {
 export function transactionStats(transactions) {
   const count = transactions.length;
   const totalMinor = transactions.reduce((a, t) => a + t.amountMinor, 0);
-  return { count, totalMinor, averageMinor: count ? Math.round(totalMinor / count) : 0 };
+  // Signed split so history totals reconcile: in, out, and the net.
+  let moneyInMinor = 0, moneyOutMinor = 0, inCount = 0, outCount = 0;
+  for (const t of transactions) {
+    const signed = signedTxMinor(t);
+    if (signed > 0) { moneyInMinor += signed; inCount++; }
+    else if (signed < 0) { moneyOutMinor += -signed; outCount++; }
+  }
+  return { count, totalMinor, averageMinor: count ? Math.round(totalMinor / count) : 0,
+    moneyInMinor, moneyOutMinor, netMinor: moneyInMinor - moneyOutMinor,
+    inCount, outCount,
+    averageOutMinor: outCount ? Math.round(moneyOutMinor / outCount) : 0,
+    averageInMinor: inCount ? Math.round(moneyInMinor / inCount) : 0 };
 }
 
 /* ---------- v4: demo change limit + per-customer spaces ---------- */
@@ -1217,11 +1262,21 @@ export function calendarMonthTotals(state, monthPrefix) {
     }
     return { week: i + 1, outMinor, incomeMinor, count };
   });
+  // Actual money that moved this month (history), beside the scheduled plan.
+  let actualInMinor = 0, actualOutMinor = 0, actualCount = 0;
+  for (const tx of state.transactions) {
+    if (!tx.date.startsWith(monthPrefix)) continue;
+    actualCount++;
+    const signed = signedTxMinor(tx);
+    if (signed > 0) actualInMinor += signed; else actualOutMinor += -signed;
+  }
   return {
     month: monthPrefix,
     scheduledOutMinor: weeks.reduce((a, w) => a + w.outMinor, 0),
     scheduledIncomeMinor: weeks.reduce((a, w) => a + w.incomeMinor, 0),
     count: weeks.reduce((a, w) => a + w.count, 0),
+    actualInMinor, actualOutMinor,
+    actualLeftMinor: actualInMinor - actualOutMinor, actualCount,
     weeks,
   };
 }
