@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, friendlyDateLabel, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  accountSpaceId, authGateDecision, decodeShare, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, shareSummaryText, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, decodeShare, isDemoShareOrigin, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
   signedTxMinor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -1021,11 +1021,41 @@ check("audit: calendar actual entries and month actual totals", () => {
 
 check("audit: friendly dates never show ISO; pause seed is a true 24h", () => {
   assert.ok(!/\d{4}-\d{2}-\d{2}/.test(friendlyDateLabel("2026-12-20", "2026-12-24")));
-  assert.ok(friendlyDateLabel("2026-12-20", "2026-12-24").startsWith("overdue"));
+  // A plain past date (empty calendar day, past entry) is not overdue.
+  assert.ok(!friendlyDateLabel("2026-12-20", "2026-12-24").includes("overdue"));
+  assert.ok(friendlyDateLabel("2026-12-23", "2026-12-24").startsWith("yesterday"));
+  // Only an actual unpaid scheduled item gets the overdue wording.
+  assert.ok(friendlyDateLabel("2026-12-20", "2026-12-24", { overdue: true }).startsWith("overdue"));
   assert.ok(friendlyDateLabel("2026-12-25", "2026-12-24").startsWith("tomorrow"));
   const s = demoState("2026-12-24");
   const pause = s.pauseList[0];
   assert.equal(new Date(pause.reviewAt) - new Date(pause.parkedAt), 86400000);
+});
+
+check("live-QA: calendar overdue only on unpaid past-due items, never empty past days", () => {
+  const s = demoState("2026-12-24");
+  assert.equal(calendarItemsForDate(s, "2026-12-10", "2026-12-24").length, 0);
+  s.bills.push({ id: "late", name: "Late bill", amountMinor: 1000, dueDate: "2026-12-20", paid: false, repeat: "none" });
+  s.bills.push({ id: "paid-late", name: "Paid bill", amountMinor: 1000, dueDate: "2026-12-20", paid: true, repeat: "none" });
+  const items = calendarItemsForDate(s, "2026-12-20", "2026-12-24");
+  assert.equal(items.find((i) => i.id === "late").overdue, true);
+  assert.equal(items.find((i) => i.id === "paid-late").overdue, false);
+});
+
+check("live-QA: shared-view back returns to demo only for demo-origin previews", () => {
+  const base = "https://payclear-phi.vercel.app/";
+  assert.equal(sharedBackUrl(`${base}?space=shared-abcd1234&from=demo`, true), `${base}?demo=1`);
+  assert.equal(sharedBackUrl(`${base}?space=shared-abcd1234`, false), base);
+  // Preview marker goes before the hash; copyable link shape is untouched otherwise.
+  assert.equal(sharePreviewUrl(`${base}#share=1.abc.12345678`, true), `${base}?from=demo#share=1.abc.12345678`);
+  assert.equal(sharePreviewUrl(`${base}?s=AbCd1234`, true), `${base}?s=AbCd1234&from=demo`);
+  assert.equal(sharePreviewUrl(`${base}?s=AbCd1234`, false), `${base}?s=AbCd1234`);
+  assert.equal(sharePreviewUrl(`${base}?from=demo#share=x`, true), `${base}?from=demo#share=x`);
+  assert.equal(isDemoShareOrigin({ fromParam: "demo" }), true);
+  assert.equal(isDemoShareOrigin({ fromParam: "" }), false);
+  assert.equal(isDemoShareOrigin({ referrer: `${base}?demo=1`, currentUrl: base }), true);
+  assert.equal(isDemoShareOrigin({ referrer: "https://evil.example/?demo=1", currentUrl: base }), false);
+  assert.equal(isDemoShareOrigin({ referrer: base, currentUrl: base }), false);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures above)" : ""}.`);

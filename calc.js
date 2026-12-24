@@ -47,14 +47,17 @@ export function daysBetween(fromISO, toISO) {
 }
 
 // Friendly, plain-language date for the UI (never raw ISO in visible text).
-export function friendlyDateLabel(iso, today = todayISO()) {
+// A past date is NOT automatically overdue: transactions, paid bills and
+// empty calendar days in the past are just past. Only callers showing an
+// actual unpaid scheduled item pass { overdue: true }.
+export function friendlyDateLabel(iso, today = todayISO(), opts = {}) {
   if (!iso) return "";
   const nice = new Date(`${iso}T12:00:00`).toLocaleDateString(undefined,
     { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   if (iso === today) return `today (${nice})`;
   if (iso === addDaysISO(today, 1)) return `tomorrow (${nice})`;
   if (iso === addDaysISO(today, -1)) return `yesterday (${nice})`;
-  if (iso < today) return `overdue · was due ${nice}`;
+  if (iso < today && opts.overdue) return `overdue · was due ${nice}`;
   return nice;
 }
 
@@ -1007,16 +1010,18 @@ export function actualEntriesForDate(state, date) {
     .sort((a, b) => Math.abs(b.signedMinor) - Math.abs(a.signedMinor));
 }
 
-export function calendarItemsForDate(state, date) {
+export function calendarItemsForDate(state, date, today = todayISO()) {
   const items = [];
+  // Overdue only for a real unpaid scheduled bill/debt minimum past its
+  // due date — never for an empty past day, a paid item, or payday.
   for (const b of state.bills) if (b.dueDate === date)
-    items.push({ kind: "bill", id: b.id, title: b.name, amountMinor: b.amountMinor, date, done: b.paid, source: "bill" });
+    items.push({ kind: "bill", id: b.id, title: b.name, amountMinor: b.amountMinor, date, done: b.paid, source: "bill", overdue: !b.paid && date < today });
   for (const d of state.debts) if (d.dueDate === date && d.balanceMinor > 0)
-    items.push({ kind: "debt", id: d.id, title: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date, done: d.minimumPaid, source: "debt" });
+    items.push({ kind: "debt", id: d.id, title: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date, done: d.minimumPaid, source: "debt", overdue: !d.minimumPaid && date < today });
   for (const ev of state.calendarEvents) if (ev.date === date)
-    items.push({ kind: ev.type, id: ev.id, title: ev.title, amountMinor: ev.amountMinor, date, done: ev.done, source: "event" });
+    items.push({ kind: ev.type, id: ev.id, title: ev.title, amountMinor: ev.amountMinor, date, done: ev.done, source: "event", overdue: false });
   if (state.account.nextPayday === date)
-    items.push({ kind: "income", id: "payday", title: "Payday", amountMinor: state.account.payAmountMinor || 0, date, done: false, source: "payday" });
+    items.push({ kind: "income", id: "payday", title: "Payday", amountMinor: state.account.payAmountMinor || 0, date, done: false, source: "payday", overdue: false });
   return items;
 }
 
@@ -1133,6 +1138,33 @@ export function personalLink(baseUrl, spaceId) {
 }
 export function demoLink(baseUrl) {
   return linkWithParams(baseUrl, { demo: "1" });
+}
+
+/* Share-preview origin: when someone previews their own share link from
+   the demo, "Back" from the shared view should return to the demo, not
+   land on an empty personal space. The copyable share link itself is
+   unchanged (recipients are unaffected); only the preview link carries
+   a from=demo marker, and the app remembers it for that shared space. */
+export function sharePreviewUrl(link, fromDemo) {
+  const text = String(link || "");
+  if (!fromDemo || !text) return text;
+  const hashAt = text.indexOf("#");
+  const before = hashAt >= 0 ? text.slice(0, hashAt) : text;
+  const hash = hashAt >= 0 ? text.slice(hashAt) : "";
+  if (/[?&]from=demo(?:&|$)/.test(before)) return text;
+  return `${before}${before.includes("?") ? "&" : "?"}from=demo${hash}`;
+}
+export function isDemoShareOrigin({ fromParam = "", referrer = "", currentUrl = "" } = {}) {
+  if (fromParam === "demo") return true;
+  try {
+    const ref = new URL(referrer);
+    if (ref.searchParams.get("demo") !== "1") return false;
+    if (currentUrl && ref.origin !== new URL(currentUrl).origin) return false;
+    return true;
+  } catch { return false; }
+}
+export function sharedBackUrl(baseUrl, fromDemo) {
+  return fromDemo ? demoLink(baseUrl) : String(baseUrl || "").split(/[?#]/)[0];
 }
 
 /* ---------- accounts: credentials in DB, budget data stays local ----------

@@ -9,7 +9,7 @@ import {
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
-  decodeShare, encodeShare, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, shareSummaryText, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
+  decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
   whatIf, yearlyHighlights, yearlyReview,
 } from "./calc.js";
@@ -108,12 +108,32 @@ let shortShareLinkValue = ""; // generated short link via /api/share, if configu
 let shareNote = ""; // plain note when short link fell back to the long link
 const IS_SHARED_SPACE = Boolean(REQUESTED_SPACE_ID && REQUESTED_SPACE_ID.startsWith("shared-"));
 
+/* Remember, for this browser session only and per shared snapshot, that
+   the share was previewed/opened from the demo — so "Back" from the
+   shared view returns to ?demo=1 instead of an empty personal space.
+   Recipients opening the plain share link get the normal back target. */
+const shareOriginKey = (checksum) => `payclear:share-origin:${checksum}`;
+function rememberDemoShareOrigin(checksum) {
+  if (!checksum) return;
+  try { sessionStorage.setItem(shareOriginKey(checksum), "demo"); } catch { /* from=demo in the URL still works */ }
+}
+function currentShareFromDemo(checksum) {
+  if (URL_PARAMS.get("demo") === "1") return true;
+  if (isDemoShareOrigin({ fromParam: URL_PARAMS.get("from") || "",
+      referrer: document.referrer || "", currentUrl: window.location.href })) return true;
+  if (!checksum) return false;
+  try { return sessionStorage.getItem(shareOriginKey(checksum)) === "demo"; } catch { return false; }
+}
+if (IS_SHARED_SPACE && currentShareFromDemo(REQUESTED_SPACE_ID.slice("shared-".length))) {
+  rememberDemoShareOrigin(REQUESTED_SPACE_ID.slice("shared-".length));
+}
+
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (minor) => formatMoney(minor, state.settings.currency);
 const clone = (obj) => JSON.parse(JSON.stringify(obj));
 
-function friendlyDate(iso) { return friendlyDateLabel(iso); }
+function friendlyDate(iso, opts) { return friendlyDateLabel(iso, todayISO(), opts); }
 
 async function save() { await storeSet("state", state); }
 
@@ -1084,7 +1104,7 @@ function renderToday() {
       ${nextBills.length ? nextBills.map((b) => `
         <div class="row">
           <span class="grow"><strong>${esc(b.name)}</strong> · ${money(b.amountMinor)}<br>
-          <span class="muted">Due ${friendlyDate(b.dueDate)}</span>
+          <span class="muted">Due ${friendlyDate(b.dueDate, { overdue: true })}</span>
           ${b.dueDate < todayISO() ? '<span class="badge badge-overdue">Overdue</span>' : ""}
           ${b.dueDate >= state.account.nextPayday ? '<span class="badge">After payday — not reserved yet</span>' : '<span class="badge badge-done">Reserved in your safe number</span>'}</span>
           <button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Mark paid</button>
@@ -1365,7 +1385,7 @@ ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
       ${selectedItems.length ? selectedItems.map((item) => `
         <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
           <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
-          <span class="muted">${item.amountMinor ? money(item.amountMinor) : "No amount"}${item.done ? " · done" : ""}</span></span>
+          <span class="muted">${item.amountMinor ? money(item.amountMinor) : "No amount"}${item.done ? " · done" : ""}</span>${item.overdue ? ' <span class="badge badge-overdue">Overdue</span>' : ""}</span>
           ${item.source === "event" ? `<button type="button" class="btn btn-small ${item.done ? "btn-soft" : ""}" data-action="toggle-event" data-id="${item.id}">${item.done ? "Undo done" : "Done"}</button>
             <button type="button" class="btn btn-small btn-ghost" data-action="edit-event" data-id="${item.id}">Edit</button>`
           : item.source === "bill" ? `${item.done ? "" : `<button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${item.id}">Mark paid</button>`}
@@ -1480,7 +1500,7 @@ function renderPlan() {
       ${sortedBills.length ? sortedBills.map((b) => `
         <div class="row">
           <span class="grow"><strong>${esc(b.name)}</strong> · ${money(b.amountMinor)}<br>
-          <span class="muted">${b.paid ? `Paid on ${friendlyDate(b.paidAt || b.dueDate)}` : `Due ${friendlyDate(b.dueDate)}`}${b.repeat && b.repeat !== "none" ? ` · repeats ${esc(b.repeat)}` : ""}</span>
+          <span class="muted">${b.paid ? `Paid on ${friendlyDate(b.paidAt || b.dueDate)}` : `Due ${friendlyDate(b.dueDate, { overdue: true })}`}${b.repeat && b.repeat !== "none" ? ` · repeats ${esc(b.repeat)}` : ""}</span>
           ${!b.paid && b.dueDate < todayISO() ? '<span class="badge badge-overdue">Overdue</span>' : ""}
           ${b.paid ? '<span class="badge badge-done badge-paid-state">✓ Paid</span>' : ""}</span>
           ${b.paid ? "" : `<button type="button" class="btn btn-small btn-mark-paid" data-action="pay-bill" data-id="${b.id}" aria-label="Mark ${esc(b.name)} as paid">Mark paid</button>`}
@@ -1683,7 +1703,7 @@ function renderGoals() {
         <div class="row">
           <span class="grow"><span class="cat-dot" style="background:${esc(d.color || "#9c3d2e")}" aria-hidden="true"></span><strong>${i + 1}. ${esc(d.icon || "◆")} ${esc(d.name)}</strong> · ${money(d.balanceMinor)} left
           ${i === 0 ? '<span class="badge badge-done">Focus first</span>' : ""}<br>
-          <span class="muted">Minimum ${money(d.minimumMinor)} · due ${friendlyDate(d.dueDate)}${d.apr ? ` · ${d.apr}% interest` : ""}</span>
+          <span class="muted">Minimum ${money(d.minimumMinor)} · due ${friendlyDate(d.dueDate, { overdue: !d.minimumPaid && d.balanceMinor > 0 })}${d.apr ? ` · ${d.apr}% interest` : ""}</span>
           ${d.minimumPaid ? '<span class="badge badge-done">Minimum paid</span>' : ""}</span>
           ${d.minimumPaid ? "" : `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${d.id}">Pay minimum</button>`}
           <button type="button" class="btn btn-small btn-soft" data-action="track-debt" data-id="${d.id}">Pay extra</button>
@@ -1995,7 +2015,7 @@ function renderMore() {
         <label class="field" for="short-share-link-input">Your short link (works for 30 days)</label>
         <input id="short-share-link-input" type="text" readonly value="${esc(shortShareLinkValue)}">
         <button type="button" class="btn btn-block" data-action="copy-link" data-id="short-share-link-input">Copy short link</button>
-        <a class="btn btn-soft btn-block" href="${esc(shortShareLinkValue)}" target="_blank" rel="noopener">Open preview (see what they see)</a>
+        <a class="btn btn-soft btn-block" href="${esc(sharePreviewUrl(shortShareLinkValue, state.settings.demo))}" target="_blank" rel="noopener">Open preview (see what they see)</a>
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
         ${shareLinkValue ? `
@@ -2008,7 +2028,7 @@ function renderMore() {
           : `<p class="hint">Link length: ${shareLinkValue.length} characters. It contains your budget numbers
              (no bank details, no passwords). Treat it like a key.</p>`}
         <button type="button" class="btn btn-block" data-action="copy-link" data-id="share-link-input">Copy private long link</button>
-        <a class="btn btn-soft btn-block" href="${esc(shareLinkValue)}" target="_blank" rel="noopener">Open preview (see what they see)</a>
+        <a class="btn btn-soft btn-block" href="${esc(sharePreviewUrl(shareLinkValue, state.settings.demo))}" target="_blank" rel="noopener">Open preview (see what they see)</a>
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
         ${window.location.protocol === "file:" ? `<p class="hint">You are using the offline file copy. A share link only opens where the
@@ -2168,11 +2188,14 @@ function render() {
   const shareBanner = $("#share-banner");
   if (shareBanner) {
     shareBanner.hidden = !IS_SHARED_SPACE;
-    if (IS_SHARED_SPACE) shareBanner.innerHTML =
+    if (IS_SHARED_SPACE) {
+      const fromDemo = currentShareFromDemo(REQUESTED_SPACE_ID.slice("shared-".length));
+      shareBanner.innerHTML =
       `<span><strong>Shared budget.</strong> You are viewing a budget someone shared with you.
        It lives in its own space on this device — your own numbers are separate and untouched.
        Changes here stay on this device only; they do not go back to the sender.</span>
-       <a class="btn btn-small" style="text-decoration:none" href="${esc(window.location.href.split(/[?#]/)[0])}">Back to my PayClear</a>`;
+       <a class="btn btn-small" style="text-decoration:none" href="${esc(sharedBackUrl(window.location.href, fromDemo))}">${fromDemo ? "Back to demo" : "Back to my PayClear"}</a>`;
+    }
   }
 
   const lastBackup = state.settings.lastBackupAt ? new Date(state.settings.lastBackupAt).getTime() : 0;
@@ -2354,8 +2377,10 @@ document.addEventListener("click", async (e) => {
   else if (action === "share-view" && pendingShare) {
     // Load the snapshot into its own isolated space; recipient data untouched.
     const sharedId = `shared-${pendingShare.checksum}`;
+    const fromDemo = currentShareFromDemo(pendingShare.checksum);
+    if (fromDemo) rememberDemoShareOrigin(pendingShare.checksum);
     await storeSet("state", pendingShare.state, storageNames(sharedId));
-    window.location.href = `${window.location.href.split(/[?#]/)[0]}?space=${sharedId}`;
+    window.location.href = `${window.location.href.split(/[?#]/)[0]}?space=${sharedId}${fromDemo ? "&from=demo" : ""}`;
   }
   else if (action === "share-copy-mine" && pendingShare) {
     if (window.confirm("Copy this shared budget into your PayClear? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
@@ -2806,6 +2831,7 @@ function clearShareHash() {
     const url = new URL(window.location.href);
     url.hash = "";
     url.searchParams.delete("s");
+    url.searchParams.delete("from");
     history.replaceState(null, "", url.toString());
   } catch { /* file copy */ }
 }
@@ -3087,6 +3113,9 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
         shareError = new Error("This short link could not be opened just now. Check your connection and try again — nothing on your device was changed.");
       }
     }
+  }
+  if (pendingShare && currentShareFromDemo(pendingShare.checksum)) {
+    rememberDemoShareOrigin(pendingShare.checksum);
   }
   render();
   if (pendingShare) openShareSheet();
