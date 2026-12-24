@@ -418,21 +418,23 @@ export function parseBackup(text) {
 }
 
 export function billsToICS(state, currency = "USD") {
+  const icsText = (v) => String(v ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;")
+    .replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PayClear//Bills//EN"];
   for (const bill of state.bills.filter((b) => !b.paid)) {
     const day = bill.dueDate.replace(/-/g, "");
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${bill.id}@payclear`,
+      `UID:${icsText(bill.id)}@payclear`,
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${day}`,
-      `SUMMARY:Bill due: ${bill.name} (${formatMoney(bill.amountMinor, currency)})`,
+      `SUMMARY:Bill due: ${icsText(bill.name)} (${formatMoney(bill.amountMinor, currency)})`,
       "DESCRIPTION:Reminder from PayClear. Your data stays on your device.",
       "BEGIN:VALARM",
       "TRIGGER:-P1D",
       "ACTION:DISPLAY",
-      `DESCRIPTION:Tomorrow: ${bill.name}`,
+      `DESCRIPTION:Tomorrow: ${icsText(bill.name)}`,
       "END:VALARM",
       "END:VEVENT"
     );
@@ -516,7 +518,7 @@ export function deleteTransaction(state, txId) {
   }
   if (tx.type === "debt" && tx.debtId) {
     const debt = state.debts.find((d) => d.id === tx.debtId);
-    if (debt) debt.balanceMinor += tx.amountMinor;
+    if (debt) { debt.balanceMinor += tx.amountMinor; debt.minimumPaid = false; }
   }
   if (tx.type === "bill") {
     // Deleting a bill payment un-pays the bill, so it counts again.
@@ -548,11 +550,18 @@ export function editTransaction(state, txId, { amountMinor, categoryId, date, no
   else state.account.balanceMinor -= delta;
   if (tx.type === "savings" && tx.goalId) {
     const goal = state.goals.find((g) => g.id === tx.goalId);
-    if (goal) goal.savedMinor = Math.max(0, goal.savedMinor + delta);
+    if (goal) {
+      goal.savedMinor = Math.max(0, goal.savedMinor + delta);
+      goal.plannedMovedMinor = Math.max(0, Math.min(goal.plannedMinor || 0,
+        (goal.plannedMovedMinor || 0) + delta));
+    }
   }
   if (tx.type === "debt" && tx.debtId) {
     const debt = state.debts.find((d) => d.id === tx.debtId);
-    if (debt) debt.balanceMinor = Math.max(0, debt.balanceMinor - delta);
+    if (debt) {
+      debt.balanceMinor = Math.max(0, debt.balanceMinor - delta);
+      if (amountMinor < (debt.minimumMinor || 0) && debt.balanceMinor > 0) debt.minimumPaid = false;
+    }
   }
   tx.amountMinor = amountMinor;
   if (categoryId) tx.categoryId = categoryId;
@@ -700,7 +709,13 @@ export function recentCategoryIds(state, limit = 3) {
 
 export function transactionsToCSV(state) {
   const catName = (id) => state.categories.find((c) => c.id === id)?.name || "Other";
-  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // Quote every text cell; prefix formula-leading cells (= + - @ tab CR)
+  // with an apostrophe so spreadsheets never execute them as formulas.
+  const cell = (v) => {
+    const text = String(v ?? "");
+    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const rows = [["date", "type", "category", "note", "amount"].join(",")];
   for (const tx of [...state.transactions].sort((a, b) => a.date.localeCompare(b.date))) {
     const signed = tx.type === "income" ? tx.amountMinor
@@ -908,13 +923,15 @@ export function setCalendarEventDone(state, eventId, done) {
   const ev = state.calendarEvents.find((e) => e.id === eventId);
   if (!ev) return null;
   if (done && !ev.applied && ev.amountMinor > 0) {
+    ev.appliedAmountMinor = ev.amountMinor;
     if (ev.type === "income") {
       state.account.balanceMinor += ev.amountMinor;
       state.transactions.unshift({ id: uid(), type: "income", amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title });
     } else if (ev.type === "savings" && ev.goalId) {
-      transferToSavings(state, ev.goalId, ev.amountMinor, ev.date);
+      if (!transferToSavings(state, ev.goalId, ev.amountMinor, ev.date)) ev.appliedAmountMinor = 0;
     } else if (ev.type === "debt" && ev.debtId) {
-      applyDebtPayment(state, ev.debtId, ev.amountMinor, ev.date, ev.title);
+      const paidTx = applyDebtPayment(state, ev.debtId, ev.amountMinor, ev.date, ev.title);
+      ev.appliedAmountMinor = paidTx ? paidTx.amountMinor : 0;
     } else {
       state.account.balanceMinor -= ev.amountMinor;
       state.transactions.unshift({ id: uid(), type: ev.type === "bill" ? "bill" : "spent",
@@ -925,21 +942,24 @@ export function setCalendarEventDone(state, eventId, done) {
     if (next) state.calendarEvents.push({ ...ev, id: uid(), date: next, done: false, applied: false });
   }
   if (!done && ev.applied) {
-    // Reverse the balance effect only; history entry can be deleted in History.
-    if (ev.type === "income") state.account.balanceMinor -= ev.amountMinor;
-    else state.account.balanceMinor += ev.amountMinor;
+    // Reverse exactly what was applied (a debt payment may have been
+    // capped at the remaining balance). History entry can be deleted.
+    const applied = ev.appliedAmountMinor ?? ev.amountMinor;
+    if (ev.type === "income") state.account.balanceMinor -= applied;
+    else state.account.balanceMinor += applied;
     if (ev.type === "savings" && ev.goalId) {
       const g = state.goals.find((x) => x.id === ev.goalId);
       if (g) {
-        g.savedMinor = Math.max(0, g.savedMinor - ev.amountMinor);
-        g.plannedMovedMinor = Math.max(0, (g.plannedMovedMinor || 0) - ev.amountMinor);
+        g.savedMinor = Math.max(0, g.savedMinor - applied);
+        g.plannedMovedMinor = Math.max(0, (g.plannedMovedMinor || 0) - applied);
       }
     }
     if (ev.type === "debt" && ev.debtId) {
       const d = state.debts.find((x) => x.id === ev.debtId);
-      if (d) { d.balanceMinor += ev.amountMinor; d.minimumPaid = false; }
+      if (d) { d.balanceMinor += applied; d.minimumPaid = false; }
     }
     ev.applied = false;
+    delete ev.appliedAmountMinor;
   }
   ev.done = done;
   return ev;
