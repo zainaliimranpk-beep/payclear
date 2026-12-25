@@ -676,7 +676,7 @@ details[open] > .fold-summary .fold-chevron { transform: rotate(90deg); }
 }
 .sheet-footer .sheet-save { flex: 1; width: auto; }
 .sheet-footer .btn-ghost { min-height: 3.5rem; }
-.track-types { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.35rem; scrollbar-width: thin; }
+.track-types { flex-wrap: wrap; }
 .track-types .chip { flex: none; }
 /* Demo banner: slim, in-flow, never overlays content (was sticky). */
 .demo-banner {
@@ -785,3 +785,7 @@ img, svg, table { max-width: 100%; }
   .cal-cell { min-height: 4.3rem; }
   .kpi-grid, .insight-grid { grid-template-columns: 1fr; }
 }
+
+.week-col.is-today .week-label { color: var(--accent); }
+.week-col.is-today .week-bar { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-more { font-size: 0.72rem; color: var(--muted); }

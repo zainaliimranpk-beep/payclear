@@ -3,12 +3,12 @@ import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, ETSY_LINK, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
   actualEntriesForDate, calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
-  calendarMonthTotals, debtExtraSimulation, debtSummary, demoChangesLeft, demoLink, DEMO_URL,
+  calendarMonthTotals, debtExtraSimulation, debtPayoffEstimate, debtSummary, demoChangesLeft, demoLink, DEMO_URL, APP_URL,
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
-  recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
+  recentCategoryIds, remainingToBudget, sortTransactions, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
   whatIf, yearlyHighlights, yearlyReview,
@@ -92,7 +92,7 @@ let catchupDismissed = false;
 let missedDays = 0;
 let debtExtraMinor = 5000;
 let whatIfMinor = 2500;
-let historyFilter = { query: "", type: "all", categoryId: "all" };
+let historyFilter = { query: "", type: "all", categoryId: "all", sort: "newest" };
 let updateReady = false;
 let lastSafeAnnounced = null;
 let viewMonth = todayISO().slice(0, 7);
@@ -356,9 +356,16 @@ function pageLabel(view) {
 function setView(view) {
   if (!VIEWS[view]) view = "today";
   currentView = view;
+  document.title = `${pageLabel(view) === "Today" && view !== "today" ? (GROUPS[VIEWS[view].tab]?.label || "Today") : pageLabel(view)} · ADHD planner`;
+  try {
+    const url = new URL(window.location.href);
+    if (view === "today") url.searchParams.delete("view"); else url.searchParams.set("view", view);
+    window.history.replaceState(null, "", url);
+  } catch { /* file:// offline copy: title still updates */ }
   // The group containing the current page always starts open.
   collapsedSideGroups.delete(VIEWS[view].tab);
   currentTab = VIEWS[view].tab;
+  const lr = document.getElementById("live-region"); if (lr) lr.textContent = "";
   const first = (VIEWS[view].sections || [])[0];
   if (first) { openFolds.add(first); closedFolds.delete(first); }
 }
@@ -579,7 +586,7 @@ function openCalendarAdd(date) {
       <label class="field" for="cal-type">Type</label>
       <select id="cal-type" name="type">
         <option value="bill">Bill due</option><option value="income">Income expected</option>
-        <option value="savings">Savings move</option><option value="debt">Debt payment</option>
+        <option value="savings">Savings move</option><option value="debt">Debt payment</option><option value="note">Note only (no money moves)</option>
       </select>
       <label class="field" for="cal-title">Title</label>
       <input id="cal-title" name="title" required placeholder="e.g. Electricity">
@@ -1012,7 +1019,8 @@ function renderToday() {
   const biggestBill = [...r.dueBills].sort((a, b) => b.amountMinor - a.amountMinor)[0];
   const share = safeSharePercent(r);
   const wi = whatIf(state, whatIfMinor);
-  const timeline = upcomingTimeline(state, todayISO(), 30).slice(0, 5);
+  const timelineAll = upcomingTimeline(state, todayISO(), 30);
+  const timeline = timelineAll;
   // Payday progress: assume the period length from pay frequency.
   const periodDays = { weekly: 7, biweekly: 14, monthly: 30, irregular: Math.max(r.days, 1) }[state.settings.payFrequency] || 14;
   const progress = Math.max(0, Math.min(100, Math.round(((periodDays - r.days) / periodDays) * 100)));
@@ -1112,7 +1120,7 @@ function renderToday() {
       : emptyState("No unpaid bills. Nice and clear.")}
     </section>
 
-    ${foldOpen("coming-up-card", "Coming up", "The next 30 days at a glance")}
+    ${foldOpen("coming-up-card", "Coming up", `All ${timeline.length} item${timeline.length === 1 ? "" : "s"} in the next 30 days`)}
       ${timeline.length ? `<ol class="timeline">${timeline.map((item) => `
         <li class="timeline-item kind-${item.kind}">
           <span class="timeline-dot" aria-hidden="true"></span>
@@ -1123,6 +1131,13 @@ function renderToday() {
       : emptyState("Nothing coming up in the next 30 days.")}
     ${foldClose()}
 
+    ${(() => { const prog = setupProgress(state);
+      return !state.settings.demo && prog.doneCount < prog.total ? `<section class="card" aria-label="Finish setting up">
+        <h2>Finish setting up — ${prog.doneCount} of ${prog.total} done</h2>
+        <div class="bar" role="img" aria-label="Setup ${prog.percent} percent complete"><i style="width:${prog.percent}%"></i></div>
+        <p class="muted">Next small step: <strong>${esc(prog.steps.find((x) => !x.done)?.label || "")}</strong>. One step at a time, in any order — the planner already works with what you have added.</p>
+        <button type="button" class="btn btn-soft btn-block" data-action="goto-view" data-value="setup">Open guided setup</button>
+      </section>` : ""; })()}
     <p style="text-align:center"><button type="button" class="link-btn" data-action="open-catchup">Missed a few days? Catch me up</button></p>`;
 
   const range = document.getElementById("whatif-range");
@@ -1141,7 +1156,7 @@ function renderToday() {
 const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const monthLabel = (mp) => `${MONTH_NAMES[Number(mp.slice(5,7)) - 1]} ${mp.slice(0,4)}`;
 
-function monthPills(selected, action) {
+function monthPills(selected, action, noneSelected = false) {
   const year = selected.slice(0, 4);
   return `<div class="month-nav">
     <button type="button" class="btn btn-small btn-ghost" data-action="${action}-year" data-value="-1" aria-label="Previous year">‹ ${Number(year) - 1}</button>
@@ -1151,7 +1166,7 @@ function monthPills(selected, action) {
   <div class="chips month-pills" role="group" aria-label="Choose month">
     ${MONTH_NAMES.map((name, i) => {
       const mp = `${year}-${String(i + 1).padStart(2, "0")}`;
-      return `<button type="button" class="chip" data-action="${action}-month" data-value="${mp}" aria-pressed="${mp === selected}">${name}</button>`;
+      return `<button type="button" class="chip" data-action="${action}-month" data-value="${mp}" aria-pressed="${!noneSelected && mp === selected}">${name}</button>`;
     }).join("")}
   </div>`;
 }
@@ -1170,10 +1185,11 @@ function renderDashboard() {
   const rows = state.categories
     .map((c) => ({ c, planned: rolledLimit(state, c, viewMonth), actual: actuals[c.id] || 0 }))
     .filter((r) => r.planned > 0 || r.actual > 0)
-    .sort((a, b) => b.actual - a.actual).slice(0, 8);
+    .sort((a, b) => b.actual - a.actual);
   const maxBar = Math.max(1, ...rows.flatMap((r) => [r.planned, r.actual]));
   const alloc = [
-    ["Categories", sum.spentMinor + sum.billsMinor, "#2f6b4f"],
+    ["Category spending", sum.spentMinor, "#2f6b4f"],
+    ["Bills paid", sum.billsMinor, "#c97b4a"],
     ["Debt paid", sum.debtPaidMinor, "#9c3d2e"],
     ["Savings", sum.savedMinor, "#4a86c9"],
     ["Left", Math.max(0, sum.leftMinor), "#e0a83c"],
@@ -1191,7 +1207,7 @@ function renderDashboard() {
     ${monthPills(viewMonth, "view")}
     <div class="insight-grid kpi-grid">
       ${kpi("Income", sum.incomeMinor, monthLabel(viewMonth))}
-      ${kpi("Spent", sum.spentMinor + sum.billsMinor, "spending + bills")}
+      ${kpi("Spent + bills", sum.spentMinor + sum.billsMinor, `${money(sum.spentMinor)} categories + ${money(sum.billsMinor)} bills`)}
       ${kpi("Saved", sum.savedMinor, "moved to funds")}
       ${kpi("Debt paid", sum.debtPaidMinor, "towards balances")}
       ${kpi("Left this month", sum.leftMinor, "month income minus month outgoings")}
@@ -1203,6 +1219,7 @@ function renderDashboard() {
     before payday (${friendlyDate(state.account.nextPayday)}). Same money, two time windows.</p>
     ${foldOpen("dashboard-detail", "Charts & month notes", "Planned vs actual, where it went, and your notes", false, false)}
     <h3>Planned vs actual</h3>
+    <p class="hint">Every envelope, biggest actual spend first. Planned includes any rollover from last month.</p>
     ${rows.length ? rows.map(({ c, planned, actual }) => `
       <div class="paired">
         <div class="row"><span class="grow"><span class="cat-dot" style="background:${esc(c.color || "#2f6b4f")}" aria-hidden="true"></span><strong>${esc(c.name)}</strong></span>
@@ -1239,7 +1256,9 @@ function renderEnvelopes() {
       return `<div class="remaining-headline">
         <span>Remaining to budget</span>
         <strong class="${rb.remainingMinor < 0 ? "over-label" : ""}">${money(rb.remainingMinor)}</strong>
-<small>${money(rb.expectedMinor)} expected income (your monthly template, whether it has arrived or not) − ${money(rb.budgetedMinor)} budgeted in envelopes${rb.remainingMinor < 0 ? ". That is more than expected income, so one envelope may need trimming." : " still to give a job."}</small>
+<small>${money(rb.expectedMinor)} expected monthly income − ${money(rb.budgetedMinor)} in envelope budgets = ${money(rb.remainingMinor)}${rb.remainingMinor < 0 ? " — envelopes add up to more than expected income, so one may need trimming." : " of this month's income still to give a job."}
+        ${rb.rolloverMinor ? `Envelopes also hold ${money(rb.rolloverMinor)} rolled over unspent from last month, so total planned is ${money(rb.plannedMinor)} — that rollover was already assigned last month, which is why planned can be more than this month's income.` : ""}
+        Bills, debt minimums and savings are planned separately and are not counted here.</small>
       </div>`; })()}
     <div class="chips" role="group" aria-label="Envelope view">
       <button type="button" class="chip" data-action="envelope-mode" data-value="actual" aria-pressed="${mode === "actual"}">Actual</button>
@@ -1316,11 +1335,11 @@ function renderEnvelopes() {
   </section>`;
 }
 
-const CAL_KIND_LABEL = { bill: "Bill", income: "Income", savings: "Savings", debt: "Debt" };
+const CAL_KIND_LABEL = { bill: "Bill", income: "Income", savings: "Savings", debt: "Debt", note: "Note" };
 function renderCalendar() {
   const [year, monthIdx] = [Number(calendarMonth.slice(0,4)), Number(calendarMonth.slice(5,7)) - 1];
   const weeks = calendarGrid(year, monthIdx);
-  const upcoming = upcomingCalendarItems(state, todayISO(), 30).slice(0, 8);
+  const upcoming = upcomingCalendarItems(state, todayISO(), 30);
   const selectedItems = calendarItemsForDate(state, selectedCalendarDate);
   const selectedLabel = new Date(`${selectedCalendarDate}T12:00:00`)
     .toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1350,7 +1369,7 @@ aria-label="Select ${friendlyDate(cell.date)}${items.length ? `, ${items.length}
             : item.source === "bill"
             ? `<button type="button" class="cal-item kind-bill ${item.done ? "is-done" : ""}" data-action="edit-bill" data-id="${item.id}">${esc(item.title)}</button>`
             : `<span class="cal-item kind-${item.kind} ${item.done ? "is-done" : ""}">${esc(item.title)}</span>`).join("")}
-${items.length > 2 ? `<span class="cal-more">+${items.length - 2} more scheduled</span>` : ""}
+${items.length > 2 || actuals.length > 1 ? `<span class="cal-more">+${Math.max(0, items.length - 2) + Math.max(0, actuals.length - 1)} more — tap day</span>` : ""}
           ${actuals.length ? `<span class="cal-actual" aria-hidden="true">${actualOut ? `−${money(actualOut)}` : ""}${actualOut && actualIn ? " · " : ""}${actualIn ? `+${money(actualIn)}` : ""}</span>
           ${actuals.slice(0, 1).map((a) => `<span class="cal-item kind-actual">${esc(a.title)} ${a.signedMinor >= 0 ? "+" : "−"}${money(a.amountMinor)}</span>`).join("")}` : ""}
         </div>`;
@@ -1363,8 +1382,9 @@ ${items.length > 2 ? `<span class="cal-more">+${items.length - 2} more scheduled
         <small>Scheduled: ${money(ct.scheduledOutMinor)} out across ${ct.count} item${ct.count === 1 ? "" : "s"}${ct.scheduledIncomeMinor ? ` · ${money(ct.scheduledIncomeMinor)} income expected` : ""}. Actual is money that really moved; scheduled is the plan.</small>
       </div>
       ${foldOpen("cal-totals", "Weekly totals & legend", "", false, false)}
+      <p class="hint">Weekly totals below are <strong>scheduled</strong> amounts (the plan), split by calendar week row. They add up to the scheduled total above, not the actual total.</p>
       <ul class="week-totals">${ct.weeks.map((w) =>
-        `<li><span>Week ${w.week}</span><strong>${money(w.outMinor)} out</strong>${w.incomeMinor ? `<small>${money(w.incomeMinor)} in</small>` : ""}</li>`).join("")}</ul>`; })()}
+        `<li><span>Week ${w.week} scheduled</span><strong>${money(w.outMinor)} out</strong>${w.incomeMinor ? `<small>${money(w.incomeMinor)} income expected</small>` : ""}</li>`).join("")}</ul>`; })()}
     <ul class="legend cal-legend">
 ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         `<li><i class="cal-dot dot-${k}" aria-hidden="true"></i>${label} (scheduled)</li>`).join("")}
@@ -1398,7 +1418,7 @@ ${Object.entries(CAL_KIND_LABEL).map(([k, label]) =>
         <button type="button" class="btn btn-big btn-soft" data-action="cal-add" data-value="${selectedCalendarDate}">Add calendar entry</button>
       </div>
     </div>
-    ${foldOpen("cal-coming-up", "Coming up", "Next 30 days on the calendar", false, false)}
+    ${foldOpen("cal-coming-up", "Coming up", `All ${upcoming.length} scheduled items in the next 30 days`, false, false)}
     ${upcoming.length ? upcoming.map((item) => `
       <div class="row"><span class="grow"><i class="cal-dot dot-${item.kind}" aria-hidden="true"></i><strong>${esc(item.title)}</strong>
         <span class="badge">${CAL_KIND_LABEL[item.kind] || item.kind}</span><br>
@@ -1561,11 +1581,12 @@ function renderPlan() {
           </ul>
         </div>
         <h3>Last 7 days</h3>
-        <div class="week-chart" role="img" aria-label="Daily spending for the last 7 days">
-          ${week.map((d) => `<div class="week-col">
-            <span class="week-amount">${d.spentMinor ? money(d.spentMinor) : ""}</span>
+        <p class="hint">Category spending each day, oldest on the left, today on the right. Bills, savings and debt payments are not in this chart.</p>
+        <div class="week-chart" role="img" aria-label="Daily category spending, last 7 days: ${week.map((d) => `${d.dayLabel} ${money(d.spentMinor)}`).join(", ")}">
+          ${week.map((d) => `<div class="week-col ${d.date === todayISO() ? "is-today" : ""}">
+            <span class="week-amount">${money(d.spentMinor)}</span>
             <div class="week-bar" style="height:${Math.max(4, Math.round((d.spentMinor / maxWeek) * 72))}px"></div>
-            <span class="week-label">${esc(d.label)}</span>
+            <span class="week-label">${esc(d.dayLabel)}${d.date === todayISO() ? "<br><small>today</small>" : ""}</span>
           </div>`).join("")}
         </div>
         <h3>Next 14 days</h3>
@@ -1586,10 +1607,12 @@ function renderPlan() {
       })()}
       <form id="template-form">
         <h3>Budget templates</h3>
-        <p class="muted">Set category limits from your monthly income in one tap. You can adjust any limit after.</p>
+        <p class="muted">Set category limits from your monthly income in one tap. Prefilled from your income sources (${money(state.incomeSources.reduce((a, x) => a + (x.expectedMinor || 0), 0))} a month) — change it if that is not right. Templates only set the five starter categories; your other envelopes stay as they are. You can adjust any limit after.</p>
         <label class="field" for="template-income">Monthly income</label>
         <input id="template-income" name="income" type="number" inputmode="decimal" min="0" step="0.01"
-               value="${state.account.payAmountMinor ? toMajor(state.account.payAmountMinor * (state.settings.payFrequency === "weekly" ? 4 : state.settings.payFrequency === "biweekly" ? 2 : 1)) : ""}">
+               value="${(() => { const srcTotal = state.incomeSources.reduce((a, x) => a + (x.expectedMinor || 0), 0);
+               const monthly = srcTotal || (state.account.payAmountMinor ? state.account.payAmountMinor * (state.settings.payFrequency === "weekly" ? 4 : state.settings.payFrequency === "biweekly" ? 2 : 1) : 0);
+               return monthly ? toMajor(monthly) : ""; })()}">
         <div class="chips">
           ${Object.entries(BUDGET_TEMPLATES).map(([id, tpl]) =>
             `<button type="submit" class="chip" name="template" value="${id}">${esc(tpl.label)}</button>`).join("")}
@@ -1638,7 +1661,7 @@ function renderGoals() {
           <div class="grow">
             <div class="row"><span class="grow"><span class="cat-dot" style="background:${esc(g.color || "#2f6b4f")}" aria-hidden="true"></span><strong>${esc(g.icon || "♥")} ${esc(g.name)}</strong><br>
               <span class="muted">${money(g.savedMinor)} saved of ${money(g.targetMinor)}${plannedLeft ? ` · ${money(plannedLeft)} planned this period` : ""}</span></span>
-              ${plannedLeft ? `<button type="button" class="btn btn-small" data-action="move-goal" data-id="${g.id}">Move ${money(plannedLeft)}</button>` : '<span class="badge badge-done">Planned amount moved</span>'}
+              ${plannedLeft ? `<button type="button" class="btn btn-small" data-action="move-goal" data-id="${g.id}">Move ${money(plannedLeft)}</button>` : g.plannedMinor > 0 ? '<span class="badge badge-done">Planned amount moved</span>' : '<span class="badge">No planned amount this period</span>'}
             </div>
             ${(() => { const pace = savingsPace(state, g);
               if (pace.done) return '<p class="hint"><span class="badge badge-done">On track</span> Target reached.</p>';
@@ -1690,20 +1713,21 @@ function renderGoals() {
       ${(() => { const ds = debtSummary(state);
         return ds.activeCount || ds.paymentsCount ? `<div class="insight-grid kpi-grid">
           <div class="insight"><span>Total debt</span><strong>${money(ds.totalMinor)}</strong><small>across ${ds.activeCount} debt${ds.activeCount === 1 ? "" : "s"}</small></div>
+          <div class="insight"><span>Average interest</span><strong>${ds.weightedApr}%</strong><small>weighted by balance</small></div>
           <div class="insight"><span>Monthly minimums</span><strong>${money(ds.minimumsMinor)}</strong><small>counted in your safe number</small></div>
           <div class="insight"><span>Payments logged</span><strong>${ds.paymentsCount}</strong><small>${money(ds.paymentsTotalMinor)} paid so far${ds.lastPaymentDate ? ` · last ${friendlyDate(ds.lastPaymentDate)}` : ""}</small></div>
         </div>` : ""; })()}
 <p class="muted">Choose an order. Minimums due <strong>before payday</strong> are counted in your safe number;
       a minimum due after payday joins the safe number once that payday passes. Monthly minimums below add up every debt, whichever side of payday they fall.</p>
       <div class="chips" role="group" aria-label="Debt payoff order">
-        <button type="button" class="chip" data-action="debt-strategy" data-value="interest" aria-pressed="${debtStrategy === "interest"}">Highest interest first</button>
-        <button type="button" class="chip" data-action="debt-strategy" data-value="smallest" aria-pressed="${debtStrategy === "smallest"}">Smallest balance first</button>
+        <button type="button" class="chip" data-action="debt-strategy" data-value="interest" aria-pressed="${debtStrategy === "interest"}">Highest interest first (avalanche)</button>
+        <button type="button" class="chip" data-action="debt-strategy" data-value="smallest" aria-pressed="${debtStrategy === "smallest"}">Smallest balance first (snowball)</button>
       </div>
       ${ordered.length ? ordered.map((d, i) => `
         <div class="row">
           <span class="grow"><span class="cat-dot" style="background:${esc(d.color || "#9c3d2e")}" aria-hidden="true"></span><strong>${i + 1}. ${esc(d.icon || "◆")} ${esc(d.name)}</strong> · ${money(d.balanceMinor)} left
           ${i === 0 ? '<span class="badge badge-done">Focus first</span>' : ""}<br>
-          <span class="muted">Minimum ${money(d.minimumMinor)} · due ${friendlyDate(d.dueDate, { overdue: !d.minimumPaid && d.balanceMinor > 0 })}${d.apr ? ` · ${d.apr}% interest` : ""}</span>
+          <span class="muted">Minimum ${money(d.minimumMinor)} · due ${friendlyDate(d.dueDate, { overdue: !d.minimumPaid && d.balanceMinor > 0 })}${d.apr ? ` · ${d.apr}% interest` : ""}${(() => { const est = debtPayoffEstimate(d); return est.payoffDate ? ` · minimums only: clear around ${friendlyDate(est.payoffDate)}` : " · minimum alone does not clear this — extra payments help"; })()}</span>
           ${d.minimumPaid ? '<span class="badge badge-done">Minimum paid</span>' : ""}</span>
           ${d.minimumPaid ? "" : `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${d.id}">Pay minimum</button>`}
           <button type="button" class="btn btn-small btn-soft" data-action="track-debt" data-id="${d.id}">Pay extra</button>
@@ -1756,9 +1780,11 @@ function renderGoals() {
       ${state.pauseList.length ? state.pauseList.map((p) => {
         const due = new Date(p.reviewAt) <= new Date();
         return `<div class="row"><span class="grow"><strong>${esc(p.name)}</strong> · ${money(p.amountMinor)}<br>
-          <span class="muted" data-pause-countdown="${p.id}">${due ? "Time to decide: still want it?" : `${pauseCountdown(p).label} · check back ${new Date(p.reviewAt).toLocaleString()}`}</span></span>
+          <span class="muted" data-pause-countdown="${p.id}">${due ? "Time to decide: still want it?" : `${pauseCountdown(p).label} · check back ${new Date(p.reviewAt).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}</span></span>
           ${due ? `<button type="button" class="btn btn-small" data-action="pause-buy" data-id="${p.id}">Buy it</button>
-                   <button type="button" class="btn btn-small btn-ghost" data-action="pause-drop" data-id="${p.id}">Let it go</button>` : ""}
+                   <button type="button" class="btn btn-small btn-soft" data-action="pause-wait" data-id="${p.id}">Wait another day</button>
+                   <button type="button" class="btn btn-small btn-ghost" data-action="pause-drop" data-id="${p.id}">Let it go</button>`
+                : `<button type="button" class="btn btn-small btn-ghost" data-action="pause-drop" data-id="${p.id}">Remove</button>`}
         </div>`;
       }).join("") : emptyState('Nothing paused right now.')}
       <form id="pause-form">
@@ -1824,9 +1850,8 @@ function renderMore() {
 
   const ins = insights(state);
   const filteredAll = filterTransactions(state, historyFilter);
-  const filtered = (historyMonth === "all" ? filteredAll
-    : filteredAll.filter((tx) => tx.date.startsWith(historyMonth)))
-    .slice().sort((a, b) => b.date.localeCompare(a.date)); // newest first, chronological
+  const filtered = sortTransactions(historyMonth === "all" ? filteredAll
+    : filteredAll.filter((tx) => tx.date.startsWith(historyMonth)), historyFilter.sort || "newest");
   const histStats = transactionStats(filtered);
   $("#tab-more").innerHTML = `
     <div class="subnav-slot" data-group="more"></div>
@@ -1892,9 +1917,14 @@ function renderMore() {
               ${state.categories.map((c) => `<option value="${c.id}" ${historyFilter.categoryId === c.id ? "selected" : ""}>${esc(catLabel(c))}</option>`).join("")}
             </select></div>
         </div>
+        <label class="field" for="history-sort">Sort by</label>
+        <select id="history-sort" name="sort">
+          ${[["newest","Newest first"],["oldest","Oldest first"],["largest","Largest amount"],["smallest","Smallest amount"]]
+            .map(([v,l]) => `<option value="${v}" ${historyFilter.sort === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
         <p><button class="btn btn-soft btn-block" type="submit">Filter</button></p>
       </form>
-      ${monthPills(historyMonth === "all" ? todayISO().slice(0,7) : historyMonth, "history")}
+      ${monthPills(historyMonth === "all" ? todayISO().slice(0,7) : historyMonth, "history", historyMonth === "all")}
       <div class="chips"><button type="button" class="chip" data-action="history-all" aria-pressed="${historyMonth === "all"}">All months</button></div>
       <div class="insight-grid kpi-grid">
         <div class="insight"><span>Entries</span><strong>${histStats.count}</strong><small>${historyMonth === "all" ? "all time" : monthLabel(historyMonth)}</small></div>
@@ -1903,7 +1933,7 @@ function renderMore() {
         <div class="insight"><span>Net</span><strong>${histStats.netMinor < 0 ? "− " : "+ "}${money(Math.abs(histStats.netMinor))}</strong><small>in minus out, shown entries</small></div>
         <div class="insight"><span>Average money out</span><strong>${money(histStats.averageOutMinor)}</strong><small>per out-entry shown</small></div>
       </div>
-<p class="muted">${filtered.length} entr${filtered.length === 1 ? "y" : "ies"} shown, newest first.
+<p class="muted">${filtered.length} entr${filtered.length === 1 ? "y" : "ies"} shown${filtered.length > 50 ? " (first 50 listed below; totals cover all of them)" : ""}, sorted ${{newest:"newest first",oldest:"oldest first",largest:"largest amount first",smallest:"smallest amount first"}[historyFilter.sort] || "newest first"}.
       Showing ${historyMonth === "all" ? "all months" : monthLabel(historyMonth)} only — pick a month or All months to change. Tap Edit to fix any entry.</p>
       ${filtered.length ? filtered.slice(0, 50).map((tx) => `
         <div class="row history-row"><span class="grow"><strong>${esc(tx.note || catName(tx.categoryId))}</strong><br>
@@ -1934,7 +1964,7 @@ function renderMore() {
           <div class="insight"><span>Net</span><strong>${money(tot("netMinor"))}</strong><small>income minus outgoings</small></div>
         </div>
         ${(() => { const hl = yearlyHighlights(state, viewYear);
-          return hl.bestMonth ? `<p class="whatif-result">Best month so far: <strong>${MONTH_NAMES[Number(hl.bestMonth.month.slice(5,7)) - 1]} ${viewYear}</strong>,
+          return hl.bestMonth ? `<p class="whatif-result">Best full month: <strong>${MONTH_NAMES[Number(hl.bestMonth.month.slice(5,7)) - 1]} ${viewYear}</strong>,
             net <strong>${money(hl.bestMonth.netMinor)}</strong> across ${hl.activeMonths} active month${hl.activeMonths === 1 ? "" : "s"}.</p>` : ""; })()}
         <h3>Income vs spending by month</h3>
         ${ym.map((m, i) => `
@@ -1952,6 +1982,7 @@ function renderMore() {
           </table></div>
         </details>
         <h3>Top categories</h3>
+        <p class="hint">Category spending only — bills, savings transfers and debt payments are counted in the totals above, not here. Net means income minus spending, bills, savings moved and debt paid.</p>
         ${tops.length ? tops.map((c, i) => `
           <div class="chart-row"><span>${i + 1}. ${esc(c.name)}</span>
             <div class="bar" role="img" aria-label="${esc(c.name)} total ${money(c.totalMinor)}"><i style="width:${Math.round((c.totalMinor / maxTop) * 100)}%;background:${esc(c.color)}"></i></div>
@@ -1991,9 +2022,9 @@ function renderMore() {
         <p class="muted">You are not logged in. Reload the page to log in or create an account.
         Only your email and a scrambled (hashed) password would be stored on the server;
         your budget stays on this device.</p>`}
-      <p class="hint">Forgot your password? Use your recovery code on the login screen to set
+      ${state.settings.demo ? "" : `<p class="hint">Forgot your password? Use your recovery code on the login screen to set
       a new one. There is no reset email yet, so keep your recovery code somewhere safe —
-      lost password <em>and</em> lost code means the account cannot be recovered.</p>
+      lost password <em>and</em> lost code means the account cannot be recovered.</p>`}
     ${foldClose()}
 
     ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
@@ -2135,6 +2166,21 @@ function renderMore() {
         <li>The offline copy has no login. It just opens.</li>
         <li>Forgot your password? Use your recovery code. There is no reset email, so keep the code safe.</li>
       </ul>
+      <h3>Common questions</h3>
+      <details><summary>I bought it — where do I start?</summary>
+        <p class="muted">Open the app link from your download, create your account, then follow Guided setup (More tab): balance, payday, bills, envelopes. Your safe number appears straight away; you can add the rest later.</p></details>
+      <details><summary>Does it connect to my bank?</summary>
+        <p class="muted">No. You type numbers in yourself, which is why nothing can be taken from your account and no bank details are ever asked for.</p></details>
+      <details><summary>I missed a few days. Is my plan ruined?</summary>
+        <p class="muted">Not at all. Tap “Missed a few days? Catch me up” on Today, enter your real balance, and continue. The difference is labelled untracked, with no guilt.</p></details>
+      <details><summary>How do I move to a new phone?</summary>
+        <p class="muted">Export a backup (More → Backup &amp; your link), open ADHD planner on the new phone, log in, and import the backup file there. Logging in alone does not move your budget, because it is never uploaded.</p></details>
+      <details><summary>I forgot my password</summary>
+        <p class="muted">Use the recovery code you were shown when you created your account, on the login screen. There is no reset email, so keep the code somewhere safe.</p></details>
+      <details><summary>Can someone else see my budget?</summary>
+        <p class="muted">Only if you send them a share link. That shows a snapshot from the moment you made it; it does not update live, and anyone with the link can view it, so send it only to someone you trust.</p></details>
+      <details><summary>Does it work without internet?</summary>
+        <p class="muted">Yes, after the first load the online app works offline, and the downloaded offline copy works with no internet and no login at all.</p></details>
       <p class="muted">ADHD planner is a planning tool, not financial or medical advice.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
@@ -2177,8 +2223,9 @@ function render() {
     const left = demoChangesLeft(demoUsed);
     const url = etsyUrl();
     demoBanner.innerHTML = left > 0
-      ? `<span class="demo-banner-text"><strong>Demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.</span>
-         <span class="demo-banner-actions"><button type="button" class="btn btn-small" data-action="demo-reset">Reset</button>
+      ? `<span class="demo-banner-text"><strong>Demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
+         <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
+         <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
          <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
       : `<span class="demo-banner-text"><strong>Demo</strong> · free changes used up. Looking around is still free; resetting does not refill changes.</span>
          <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
@@ -2221,7 +2268,7 @@ function render() {
          <button type="button" class="link-btn" data-action="logout">Log out</button>`
       : !/^https?:$/.test(window.location.protocol)
         ? `Offline copy — no login needed.<br>Your numbers stay on this device.`
-        : `Your numbers stay on this device.<br>Only login details are stored online.`;
+        : `Your numbers stay on this device.<br>Only login details are stored online, plus a short share snapshot if you create one.`;
   }
   const sideAppearance = document.getElementById("sidebar-appearance");
   if (sideAppearance) {
@@ -2301,11 +2348,13 @@ document.addEventListener("click", async (e) => {
       () => { state = demoState(); state.settings.etsyLink = etsyLink; }, null, { free: true });
   }
   else if (action === "demo-exit") {
-    const etsyLink = state.settings.etsyLink;
-    state = defaultState();
-    state.settings.etsyLink = etsyLink;
-    undoStack = [];
-    await save(); setView("today"); render(); openOnboarding();
+    // Leave the demo space untouched; go to the real app to log in / set up.
+    if (/^https?:$/.test(window.location.protocol)) {
+      if (window.confirm("Leave the demo and go to your own ADHD planner? The demo sample stays here, and you can come back to it any time with the demo link."))
+        window.location.href = APP_URL;
+    } else if (window.confirm("Leave the demo and start with your own numbers in this offline copy? The sample numbers will be cleared.")) {
+      state = defaultState(); undoStack = []; await save(); setView("today"); render(); openOnboarding();
+    }
   }
   else if (action === "generate-personal-link") {
     const bytes = new Uint8Array(12);
@@ -2575,9 +2624,17 @@ document.addEventListener("click", async (e) => {
     showToast("Bill reminders downloaded.", false);
   }
   else if (action === "load-demo") {
-    const etsyLink = state.settings.etsyLink;
-    await mutate("Demo loaded. Sample numbers only.", () => { state = demoState(); state.settings.etsyLink = etsyLink; }, null, { free: true });
-    setView("today"); render();
+    if (state.settings.demo) {
+      const etsyLink = state.settings.etsyLink;
+      await mutate("Demo reset to the sample numbers.", () => { state = demoState(); state.settings.etsyLink = etsyLink; }, null, { free: true });
+      setView("today"); render();
+    } else if (/^https?:$/.test(window.location.protocol)) {
+      // Demo lives in its own space: never overwrite real numbers.
+      window.open(DEMO_URL, "_blank", "noopener");
+      showToast("Demo opened in a new tab. Your numbers here are untouched.", false);
+    } else if (window.confirm("Load sample demo numbers? This replaces what is in this offline copy. Export a backup first if you want to keep your numbers.")) {
+      state = demoState(); undoStack = []; await save(); setView("today"); render();
+    }
   }
   else if (action === "close-month") {
     const month = todayISO().slice(0, 7);
@@ -2680,7 +2737,7 @@ function bindForms() {
       applyBudgetTemplate(s, templateId, incomeMinor)); });
 
   on("history-filter-form", (e) => { e.preventDefault(); const f = fd(e);
-    historyFilter = { query: String(f.get("query") || ""), type: f.get("type"), categoryId: f.get("category") };
+    historyFilter = { query: String(f.get("query") || ""), type: f.get("type"), categoryId: f.get("category"), sort: f.get("sort") || "newest" };
     render(); });
 
   document.querySelectorAll("[data-transfer-form]").forEach((form) => {
@@ -2785,6 +2842,7 @@ function bindForms() {
     if (!file) return;
     try {
       const restored = parseBackup(await file.text());
+      if (!window.confirm("Restore this backup? It replaces the numbers currently in this space. Export a backup first if you want to keep them.")) { importInput.value = ""; return; }
       await mutate("Backup restored. Welcome back.", () => { state = restored; });
       setView("today"); render();
     } catch (err) {

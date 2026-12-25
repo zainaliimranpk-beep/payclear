@@ -389,9 +389,10 @@ for (const [spent, limit, level, pct] of [
 {
   const s = C.demoState(TODAY);
   const r = C.remainingToBudget(s, TODAY.slice(0,7));
-  eq(r.expectedMinor, 205000, "demo expected income 2050");
+  eq(r.expectedMinor, 195000, "demo expected income 1950 = 1800 pay + 150 side");
   eq(r.budgetedMinor, 154000, "demo budgeted 1540");
-  eq(r.remainingMinor, 51000, "demo remaining to budget 510");
+  eq(r.remainingMinor, 41000, "demo remaining to budget 410");
+  eq(r.plannedMinor, r.budgetedMinor + r.rolloverMinor, "planned = budgeted + rollover");
   const s2 = base(); s2.incomeSources = [{ id:"a", name:"A", expectedMinor: 100000 }];
   s2.transactions = [tx("i","income",40000,"2026-12-05",{sourceId:"a",categoryId:"other"})];
   eq(C.remainingToBudget(s2, "2026-12").receivedMinor, 40000, "remaining received tracked");
@@ -1418,9 +1419,9 @@ sec("integration");
   // Envelope mode Actual/Budgeted is view-only state in settings; remaining math stable
   const demo = C.demoState(TODAY);
   demo.settings.envelopeMode = "budgeted";
-  eq(C.remainingToBudget(demo, TODAY.slice(0,7)).remainingMinor, 51000, "budgeted mode remaining stable");
+  eq(C.remainingToBudget(demo, TODAY.slice(0,7)).remainingMinor, 41000, "budgeted mode remaining stable");
   demo.settings.envelopeMode = "actual";
-  eq(C.remainingToBudget(demo, TODAY.slice(0,7)).remainingMinor, 51000, "actual mode remaining stable");
+  eq(C.remainingToBudget(demo, TODAY.slice(0,7)).remainingMinor, 41000, "actual mode remaining stable");
 }
 
 /* ============ 15. Static checks: wiring, views, offline, manifest ============ */

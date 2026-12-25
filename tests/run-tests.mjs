@@ -312,9 +312,9 @@ check("v3: calendar grid is Monday-first and items resolve", () => {
 
 check("v3: calendar event done applies money once and repeats", () => {
   const s = demoState();
-  const ev = s.calendarEvents.find((e) => e.id === "demo-ev-1"); // income 100
+  const ev = s.calendarEvents.find((e) => e.id === "demo-ev-1"); // income 150 (side work)
   setCalendarEventDone(s, ev.id, true);
-  assert.equal(s.account.balanceMinor, toMinor(1100));
+  assert.equal(s.account.balanceMinor, toMinor(1150));
   assert.equal(ev.done, true);
   assert.ok(s.calendarEvents.some((e) => e.title === ev.title && !e.done && e.date > ev.date));
   setCalendarEventDone(s, ev.id, false);
@@ -475,9 +475,9 @@ check("v4: personal and demo links", () => {
 check("v5: remaining to budget = expected income minus budgeted", () => {
   const s = demoState();
   const rb = remainingToBudget(s);
-  assert.equal(rb.expectedMinor, toMinor(2050));
+  assert.equal(rb.expectedMinor, toMinor(1950));
   assert.equal(rb.budgetedMinor, toMinor(1540));
-  assert.equal(rb.remainingMinor, toMinor(510));
+  assert.equal(rb.remainingMinor, toMinor(410));
   assert.equal(rb.receivedMinor, toMinor(1950));
   const plain = defaultState();
   plain.incomeSources = [{ id: "x", name: "Pay", expectedMinor: toMinor(1000) }];
@@ -532,7 +532,7 @@ check("v5: yearly highlights and fuller demo year", () => {
   const year = Number(todayISO().slice(0, 4));
   const hl = yearlyHighlights(s, year);
   assert.ok(hl.activeMonths >= 10, `active months ${hl.activeMonths}`);
-  assert.ok(hl.savedMinor >= toMinor(600));
+  assert.ok(hl.savedMinor >= toMinor(200)); // contributions reconcile to fund balances (390 total)
   assert.ok(hl.debtPaidMinor >= toMinor(500));
   assert.ok(hl.bestMonth && hl.bestMonth.month.startsWith(String(year)));
   // Acceptance numbers unchanged by the fuller sample year.
@@ -552,7 +552,7 @@ check("v5: guided setup progress and next paydays", () => {
   const paydays = nextPaydays(s, 3);
   assert.equal(paydays.length, 3);
   assert.equal(paydays[0], s.account.nextPayday);
-  assert.equal(paydays[1], addDaysISO(paydays[0], 14)); // biweekly demo
+  assert.ok(paydays[1] > paydays[0]); // monthly demo pay
   s.settings.payFrequency = "irregular";
   assert.equal(nextPaydays(s, 3).length, 1);
 });

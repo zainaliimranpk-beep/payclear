@@ -3171,6 +3171,60 @@ sec("direct-register");
   }
 }
 
+/* ---------- Dec 25 audit regression: numbers reconcile everywhere ---------- */
+sec("audit-dec25");
+{
+  const demo = C.demoState("2026-12-25");
+  // Savings: contributions sum to each fund balance; yearly saved = total saved.
+  for (const g of demo.goals) {
+    const contrib = demo.transactions.filter(x => x.type === "savings" && x.goalId === g.id)
+      .reduce((a, x) => a + x.amountMinor, 0);
+    eq(contrib, g.savedMinor, `audit savings contributions = balance ${g.name}`);
+  }
+  eq(C.yearlyReview(demo, 2026).reduce((a, m) => a + m.savedMinor, 0),
+     demo.goals.reduce((a, g) => a + g.savedMinor, 0), "audit yearly saved = fund balances");
+  // Month: category spending + bills = spent+bills; water bill not in categories.
+  const ms = C.monthSummary(demo, "2026-12");
+  const catTotal = Object.values(C.categoryActuals(demo, "2026-12")).reduce((a, b) => a + b, 0);
+  eq(catTotal, ms.spentMinor, "audit category actuals = month spent");
+  eq(ms.spentMinor + ms.billsMinor, 17350, "audit Dec spent+bills 173.50");
+  // Last 7 days chronological, today last with the $8 coffee.
+  const week = C.weeklySpending(demo, "2026-12-25");
+  eq(week.map(d => d.date).join(","), "2026-12-19,2026-12-20,2026-12-21,2026-12-22,2026-12-23,2026-12-24,2026-12-25", "audit week chronological");
+  eq(week[6].spentMinor, 800, "audit week today $8");
+  eq(week[5].spentMinor, 5050, "audit week yesterday 50.50");
+  ok(week[6].dayLabel.includes("25"), "audit week label has date");
+  // Income/payday/template alignment.
+  eq(demo.settings.payFrequency, "monthly", "audit demo monthly pay");
+  eq(demo.incomeSources.reduce((a, x) => a + x.expectedMinor, 0), 195000, "audit demo monthly income sources 1950");
+  eq(ms.incomeMinor, 195000, "audit demo Dec income received = expected");
+  // Best month excludes partial current month.
+  const hl = C.yearlyHighlights(demo, 2026, "2026-12-25");
+  ok(hl.bestMonth.month !== "2026-12", "audit best month not partial Dec");
+  // Debt weighted APR + payoff estimates.
+  eq(C.debtSummary(demo).weightedApr, 17.5, "audit weighted APR");
+  ok(C.debtPayoffEstimate(demo.debts[0], "2026-12-25").payoffDate > "2027-01-01", "audit card payoff date future");
+  eq(C.debtPayoffEstimate({ balanceMinor: 100000, minimumMinor: 100, apr: 30 }, "2026-12-25").months, null, "audit tiny minimum never clears");
+  // History sort.
+  const txs = [{ date: "2026-12-01", type: "spent", amountMinor: 500 },
+               { date: "2026-12-03", type: "income", amountMinor: 9000 },
+               { date: "2026-12-02", type: "spent", amountMinor: 2000 }];
+  eq(C.sortTransactions(txs, "newest")[0].date, "2026-12-03", "audit sort newest");
+  eq(C.sortTransactions(txs, "oldest")[0].date, "2026-12-01", "audit sort oldest");
+  eq(C.sortTransactions(txs, "largest")[0].amountMinor, 9000, "audit sort largest");
+  eq(C.sortTransactions(txs, "smallest")[0].amountMinor, 500, "audit sort smallest");
+  // Calendar note moves no money and is excluded from scheduled totals.
+  const ns = C.demoState("2026-12-25");
+  ns.calendarEvents.push({ id: "note1", title: "Call bank", type: "note", amountMinor: 0, date: "2026-12-28", repeat: "none", done: false, applied: false, note: "" });
+  const balBefore = ns.account.balanceMinor;
+  C.setCalendarEventDone(ns, "note1", true);
+  eq(ns.account.balanceMinor, balBefore, "audit calendar note done moves no money");
+  eq(C.calendarMonthTotals(ns, "2026-12").scheduledOutMinor,
+     C.calendarMonthTotals(demo, "2026-12").scheduledOutMinor, "audit note excluded from scheduled totals");
+  // Coming-up includes Internet within 30 days (no silent cap in calc).
+  ok(C.upcomingTimeline(demo, "2026-12-25", 30).some(i => i.name === "Internet"), "audit coming up includes Internet");
+}
+
 /* ---------- summary ---------- */
 console.log("\nPayClear QA round 2 (backend emphasis)");
 for (const [name, r] of Object.entries(sections))
