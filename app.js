@@ -2870,13 +2870,22 @@ const AUTH_ERRORS = {
   storage_not_configured: "Accounts are not set up on this site yet.",
   storage_unavailable: "The login service could not be reached just now.",
   email_not_configured: "Account creation by email code is not available yet. You can continue without an account on this device, or try the demo below.",
-  email_send_failed: "We could not send the code email just now. Check the address and try again in a minute.",
+  email_send_failed: "We could not send the code email, so no account was created. This usually means the site's sending address is not verified yet, or the email service is still in testing mode and can only send to the site owner's own email. Please tell the site owner, or continue without an account on this device below — your numbers still stay private here.",
   invalid_otp: "That code does not match. Check the email and try again.",
   otp_expired: "That code has expired. Ask for a new code below.",
   otp_too_many_attempts: "Too many wrong codes, so that code no longer works. Ask for a new code below.",
   otp_resend_too_soon: "A code was just sent. Wait a minute before asking for another.",
   otp_too_many_sends: "Too many codes asked for this email just now. Wait a while, then try again.",
 };
+// Plain-words message for a failed code email, with the email
+// service's status code when the server sent one (helps the owner
+// tell an unverified sender domain / testing-mode block from a
+// temporary outage). Never includes the code or any key.
+function emailSendFailedMessage(body = {}) {
+  const status = body && typeof body.resendStatus === "number" ? body.resendStatus : null;
+  return AUTH_ERRORS.email_send_failed
+    + (status ? ` (Email service error ${status}.)` : "");
+}
 function showAuthGate({ note = "", allowFallback = false } = {}) {
   return new Promise((resolve) => {
     let mode = "login";
@@ -2949,8 +2958,12 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         </form>
         <button type="button" class="btn btn-ghost btn-block" id="auth-otp-resend">Send a new code</button>
         <button type="button" class="btn btn-ghost btn-block" id="auth-otp-back">Back to sign up</button>
+        <button type="button" class="btn btn-soft btn-block" id="auth-otp-fallback">Continue without account on this device</button>
         <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
       </section>`;
+      overlay.querySelector("#auth-otp-fallback").addEventListener("click", () => {
+        overlay.remove(); resolve(null);
+      });
       overlay.querySelector("#auth-otp-back").addEventListener("click", () => {
         mode = "register";
         // This address already passed the typo pause to get here.
@@ -2968,6 +2981,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
           if (res.ok && body.otpRequired) return drawOtp("", "A new code is on its way.");
           if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
             return drawOtp(`A code was just sent. Wait ${body.retryAfterSeconds} seconds before asking for another.`);
+          if (body.error === "email_send_failed") return drawOtp(emailSendFailedMessage(body));
           return drawOtp(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
         } catch { return drawOtp(AUTH_ERRORS.storage_unavailable); }
       });
@@ -3137,11 +3151,15 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
           if (res.status === 501 || res.status === 502) {
             note = body.error === "email_not_configured"
               ? "Account creation by email code is not available yet, so you can continue without an account on this device."
-              : "The login service could not be reached just now, so you can continue without an account on this device.";
+              : body.error === "email_send_failed"
+                ? "The code email could not be sent, so you can continue without an account on this device."
+                : "The login service could not be reached just now, so you can continue without an account on this device.";
             allowFallback = true;
           }
           if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
             draw(`A code was just sent. Wait ${body.retryAfterSeconds} seconds, then try again.`);
+          else if (body.error === "email_send_failed")
+            draw(emailSendFailedMessage(body));
           else if (body.error === "invalid_email" || body.error === "disposable_email")
             draw("", AUTH_ERRORS[body.error]);
           else draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");

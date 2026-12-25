@@ -62,7 +62,9 @@ function installFakeKV() {
   delete process.env.RESEND_API_KEY; delete process.env.OTP_FROM_EMAIL; delete process.env.OTP_REQUIRED;
   globalThis.fetch = async (url, opts) => {
     if (String(url).includes("api.resend.com")) {
-      if (kv.mode === "emailfail") return { ok: false, status: 422, json: async () => ({}) };
+      if (kv.mode === "emailfail") return { ok: false, status: 403, json: async () => ({
+        statusCode: 403, name: "validation_error",
+        message: "You can only send testing emails to your own email address (owner@example.com). To send emails to other recipients, please verify a domain at resend.com/domains." }) };
       kv.emails.push({ url, opts, body: JSON.parse(opts.body) });
       return { ok: true, status: 200, json: async () => ({ id: "fake-email" }) };
     }
@@ -3295,11 +3297,27 @@ sec("email-otp-register");
     eq(res.statusCode, 200, "otp resend after cooldown ok");
     res = await call(authHandler, post({ action: "register-verify", email: "old@example.com", code: codeFromEmail() }));
     eq(res.statusCode, 201, "otp resent code creates account");
-    // Send failure: 502, no pending, no account.
+    // Send failure: 502 + provider detail, cause logged (domain only,
+    // never key/code/full address), no pending, no account.
     kv.mode = "emailfail";
-    res = await call(authHandler, post({ action: "register", email: "fail@example.com", password: "Password123" }));
+    const logged = []; const realConsoleError = console.error;
+    console.error = (...args) => logged.push(args);
+    try {
+      res = await call(authHandler, post({ action: "register", email: "fail@example.com", password: "Password123" }));
+    } finally { console.error = realConsoleError; }
     eq(res.statusCode, 502, "otp send failure 502");
     eq(res.body.error, "email_send_failed", "otp send failure error");
+    eq(res.body.resendStatus, 403, "otp send failure carries Resend status");
+    eq(res.body.resendError, "validation_error", "otp send failure carries Resend error name");
+    eq(logged.length, 1, "otp send failure logged once for Vercel logs");
+    const logText = JSON.stringify(logged);
+    ok(logText.includes("403") && logText.includes("validation_error"), "otp log has status + error name");
+    ok(logText.includes("verify a domain"), "otp log has provider message");
+    ok(logText.includes("example.com"), "otp log has recipient domain");
+    ok(!logText.includes("fail@example.com") && !logText.includes("owner@example.com"),
+      "otp log masks full email addresses");
+    ok(!logText.includes("re_test_key"), "otp log never contains API key");
+    ok(!/\\b\\d{6}\\b/.test(logText), "otp log never contains the code");
     eq(kv.store.has(AT.otpPendingKey("fail@example.com")), false, "otp send failure clears pending");
     eq(kv.store.has(AT.userKey("fail@example.com")), false, "otp send failure creates nothing");
     kv.mode = "ok";

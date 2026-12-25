@@ -1499,7 +1499,9 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
     "Create private long link", "Open preview", "DEMO_CHANGE_LIMIT", "Continue without account",
     "auth-email-hint", "aria-invalid", "Did you mean", "disposable_email", "ADHD planner",
     "register-verify", "otpRequired", "auth-otp-code", "one-time-code", "email_not_configured",
-    "emailTypoHint", "emailTypoGate", "typoGateState", "Keep ${emailCheck.email} and continue"])
+    "emailTypoHint", "emailTypoGate", "typoGateState", "Keep ${emailCheck.email} and continue",
+    "email_send_failed", "emailSendFailedMessage", "resendStatus", "auth-otp-fallback",
+    "sending address is not verified", "testing mode"])
     ok(appJs.includes(needle), `app wiring contains "${needle}"`);
 }
 {

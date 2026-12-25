@@ -200,14 +200,43 @@ function otpEmailContent(code) {
     + `no account will be created without the code.</p></div>`;
   return { subject, text, html };
 }
+// Scrub anything that must never reach logs/responses from a provider
+// error message: the API key, the OTP code, and full email addresses
+// (keep only the domain, which is what diagnoses sandbox/domain issues).
+function scrubEmailError(text, config, code) {
+  let out = String(text || "").slice(0, 500);
+  if (config && config.apiKey) out = out.split(config.apiKey).join("[redacted]");
+  if (code) out = out.split(String(code)).join("[redacted]");
+  out = out.replace(/[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "***@$1");
+  return out;
+}
 async function sendOtpEmail(config, email, code, fetchImpl = fetch) {
   const { subject, text, html } = otpEmailContent(code);
-  const res = await fetchImpl("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: config.from, to: [email], subject, text, html }),
-  });
-  if (!res.ok) throw new Error(`email service responded ${res.status}`);
+  let res;
+  try {
+    res = await fetchImpl("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: config.from, to: [email], subject, text, html }),
+    });
+  } catch (err) {
+    const e = new Error(scrubEmailError(err && err.message, config, code) || "network error");
+    e.resendStatus = null; e.resendError = "network_error";
+    throw e;
+  }
+  if (!res.ok) {
+    // Resend error body: { statusCode, name, message } — e.g. 403
+    // validation_error when the sender domain is unverified / the
+    // account is still in testing (sandbox) mode.
+    let detail = {};
+    try { detail = (await res.json()) || {}; } catch { /* non-JSON body */ }
+    const e = new Error(scrubEmailError(detail.message, config, code)
+      || `email service responded ${res.status}`);
+    e.resendStatus = typeof detail.statusCode === "number" ? detail.statusCode : res.status;
+    e.resendError = /^[A-Za-z0-9_.-]{1,80}$/.test(String(detail.name || ""))
+      ? String(detail.name) : "unknown_error";
+    throw e;
+  }
   return true;
 }
 
@@ -487,9 +516,21 @@ async function handler(req, res) {
         if (sendCount === 1) await redis(config, ["EXPIRE", otpSendKey(email), 3600]);
         try {
           await sendOtpEmail(otp, email, code);
-        } catch {
+        } catch (err) {
+          // Log the cause for Vercel logs — status + provider error
+          // name/message and recipient DOMAIN only. Never the API
+          // key, the code, or the full recipient address.
+          console.error("[auth] Resend OTP email send failed", {
+            resendStatus: err && err.resendStatus !== undefined ? err.resendStatus : null,
+            resendError: (err && err.resendError) || "unknown_error",
+            message: scrubEmailError(err && err.message, otp, code),
+            recipientDomain: email.split("@")[1] || "",
+            from: scrubEmailError(otp.from, otp, code),
+          });
           await redis(config, ["DEL", otpPendingKey(email)]);
-          return send(res, 502, { error: "email_send_failed" });
+          return send(res, 502, { error: "email_send_failed",
+            resendStatus: err && err.resendStatus !== undefined ? err.resendStatus : null,
+            resendError: (err && err.resendError) || "unknown_error" });
         }
         return send(res, 200, { otpRequired: true, email,
           message: "If this email can be registered, a code is on its way." });
