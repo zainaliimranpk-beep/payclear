@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
+  accountSpaceId, authGateDecision, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -2869,12 +2869,21 @@ const AUTH_ERRORS = {
   too_many_attempts: "Too many tries just now. Wait a few minutes, then try again.",
   storage_not_configured: "Accounts are not set up on this site yet.",
   storage_unavailable: "The login service could not be reached just now.",
+  email_not_configured: "Account creation by email code is not available yet. You can continue without an account on this device, or try the demo below.",
+  email_send_failed: "We could not send the code email just now. Check the address and try again in a minute.",
+  invalid_otp: "That code does not match. Check the email and try again.",
+  otp_expired: "That code has expired. Ask for a new code below.",
+  otp_too_many_attempts: "Too many wrong codes, so that code no longer works. Ask for a new code below.",
+  otp_resend_too_soon: "A code was just sent. Wait a minute before asking for another.",
+  otp_too_many_sends: "Too many codes asked for this email just now. Wait a while, then try again.",
 };
 function showAuthGate({ note = "", allowFallback = false } = {}) {
   return new Promise((resolve) => {
     let mode = "login";
     let savedEmail = "";
     let savedName = "";
+    let confirmedTypoEmail = ""; // typo address the user chose to keep
+    let pendingRegister = null; // { email, password, name } awaiting email code
     const overlay = document.createElement("div");
     overlay.className = "auth-gate";
     overlay.setAttribute("role", "dialog");
@@ -2912,6 +2921,65 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         overlay.remove(); resolve(user);
       });
       overlay.querySelector("#auth-recovery-copy")?.focus();
+    };
+
+    // Email one-time code screen: account exists only after this passes.
+    const drawOtp = (error = "", notice = "") => {
+      const email = pendingRegister ? pendingRegister.email : savedEmail;
+      overlay.innerHTML = `
+      <section class="card auth-card">
+        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
+        <h1 id="auth-title">Check your email</h1>
+        <p class="muted">If <strong>${esc(email)}</strong> can be registered, a 6-digit
+        code is on its way. Type it here to finish creating your account.
+        The code works for 10 minutes.</p>
+        ${notice ? `<p class="hint"><strong>${esc(notice)}</strong></p>` : ""}
+        ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
+        <form id="auth-otp-form" novalidate>
+          <label class="field" for="auth-otp-code">Email code</label>
+          <input id="auth-otp-code" name="code" type="text" inputmode="numeric"
+            autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required
+            placeholder="123456" aria-describedby="auth-otp-hint">
+          <p class="hint" id="auth-otp-hint">No email yet? Check spam, then ask for a new code.</p>
+          <p><button class="btn btn-big" type="submit">Verify code and create account</button></p>
+        </form>
+        <button type="button" class="btn btn-ghost btn-block" id="auth-otp-resend">Send a new code</button>
+        <button type="button" class="btn btn-ghost btn-block" id="auth-otp-back">Back to sign up</button>
+        <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
+      </section>`;
+      overlay.querySelector("#auth-otp-back").addEventListener("click", () => { mode = "register"; draw(); });
+      overlay.querySelector("#auth-otp-resend").addEventListener("click", async (ev) => {
+        if (!pendingRegister) return draw();
+        ev.target.disabled = true;
+        try {
+          const res = await fetch("/api/auth", { method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "register", ...pendingRegister }) });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body.otpRequired) return drawOtp("", "A new code is on its way.");
+          if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
+            return drawOtp(`A code was just sent. Wait ${body.retryAfterSeconds} seconds before asking for another.`);
+          return drawOtp(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
+        } catch { return drawOtp(AUTH_ERRORS.storage_unavailable); }
+      });
+      overlay.querySelector("#auth-otp-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const code = String(new FormData(e.target).get("code") || "").replace(/\s/g, "");
+        if (!/^\d{6}$/.test(code)) return drawOtp("Type the 6-digit code from the email.");
+        const btn = e.target.querySelector("button[type=submit]");
+        btn.disabled = true; btn.textContent = "Checking code…";
+        try {
+          const res = await fetch("/api/auth", { method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "register-verify", email, code }) });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body.user && body.recoveryCode) { pendingRegister = null; drawRecovery(body.recoveryCode, body.user); return; }
+          if (body.error === "invalid_otp" && body.attemptsLeft !== undefined)
+            return drawOtp(`${AUTH_ERRORS.invalid_otp} ${body.attemptsLeft} ${body.attemptsLeft === 1 ? "try" : "tries"} left.`);
+          return drawOtp(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
+        } catch { return drawOtp(AUTH_ERRORS.storage_unavailable); }
+      });
+      overlay.querySelector("#auth-otp-code")?.focus();
     };
     const draw = (error = "", emailError = "") => {
       overlay.innerHTML = `
@@ -2962,6 +3030,38 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
       });
       const fb = overlay.querySelector("#auth-fallback");
       if (fb) fb.addEventListener("click", () => { overlay.remove(); resolve(null); });
+      // Gentle typo hint. It must appear on input, blur AND submit, and
+      // it clears any stale error from a previous try instead of hiding
+      // behind it (the old bug: test@gmial.com created an account with
+      // no hint after an earlier invalid-email error).
+      const emailInput = overlay.querySelector("#auth-email");
+      const emailHint = overlay.querySelector("#auth-email-hint");
+      const showTypoHint = () => {
+        const { suggestion } = emailTypoHint(emailInput.value, confirmedTypoEmail);
+        if (!suggestion) return false;
+        emailInput.removeAttribute("aria-invalid");
+        emailHint.innerHTML =
+          `Did you mean <button type="button" class="btn btn-ghost" id="auth-email-fix">${esc(suggestion)}</button>? ` +
+          `Tap it to fix the address, or press the button below again to keep yours.`;
+        emailHint.querySelector("#auth-email-fix")?.addEventListener("click", () => {
+          emailInput.value = suggestion; savedEmail = suggestion;
+          confirmedTypoEmail = ""; emailHint.innerHTML = "";
+          emailInput.focus();
+        });
+        return true;
+      };
+      emailInput.addEventListener("input", () => {
+        if (emailInput.value.trim().toLowerCase() !== confirmedTypoEmail) confirmedTypoEmail = "";
+        if (!showTypoHint() && emailError) {
+          // Typing again clears the stale error once the address is valid.
+          if (validateEmail(emailInput.value, { blockDisposable: mode === "register" }).ok) {
+            emailHint.innerHTML = ""; emailInput.removeAttribute("aria-invalid");
+          }
+        } else if (!emailTypoHint(emailInput.value).suggestion && !emailError) {
+          emailHint.innerHTML = "";
+        }
+      });
+      emailInput.addEventListener("blur", showTypoHint);
       overlay.querySelector("#auth-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const f = new FormData(e.target);
@@ -2972,10 +3072,19 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         const emailCheck = validateEmail(email, { blockDisposable: mode === "register" });
         if (!emailCheck.ok) return draw("", emailCheck.reason === "disposable"
           ? AUTH_ERRORS.disposable_email : AUTH_ERRORS.invalid_email);
+        // Pause once on a likely typo so the hint is actually seen;
+        // submitting the same address again keeps it as typed.
+        const typo = emailTypoHint(email, confirmedTypoEmail);
+        if (typo.blockSubmit) {
+          confirmedTypoEmail = emailCheck.email;
+          showTypoHint();
+          emailHint.querySelector("#auth-email-fix")?.focus();
+          return;
+        }
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
         const btn = e.target.querySelector("button[type=submit]");
         btn.disabled = true;
-        btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Creating account…";
+        btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Sending your code…";
         try {
           const res = await fetch("/api/auth", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -2985,13 +3094,21 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
                   name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
           });
           const body = await res.json().catch(() => ({}));
+          if (res.ok && body.otpRequired) {
+            pendingRegister = { email, password, name: savedName };
+            drawOtp(); return;
+          }
           if (res.ok && body.user && body.recoveryCode) { drawRecovery(body.recoveryCode, body.user); return; }
           if (res.ok && body.user) { overlay.remove(); resolve(body.user); return; }
           if (res.status === 501 || res.status === 502) {
-            note = "The login service could not be reached just now, so you can continue without an account on this device.";
+            note = body.error === "email_not_configured"
+              ? "Account creation by email code is not available yet, so you can continue without an account on this device."
+              : "The login service could not be reached just now, so you can continue without an account on this device.";
             allowFallback = true;
           }
-          if (body.error === "invalid_email" || body.error === "disposable_email")
+          if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
+            draw(`A code was just sent. Wait ${body.retryAfterSeconds} seconds, then try again.`);
+          else if (body.error === "invalid_email" || body.error === "disposable_email")
             draw("", AUTH_ERRORS[body.error]);
           else draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
         } catch {
@@ -3002,22 +3119,6 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
       });
       // After a failed try, put the cursor back in the (cleared) password box.
       overlay.querySelector(emailError || !error || !savedEmail ? "#auth-email" : "#auth-password")?.focus();
-      // Gentle typo hint (never changes the address for the user).
-      const emailInput = overlay.querySelector("#auth-email");
-      const emailHint = overlay.querySelector("#auth-email-hint");
-      const showTypoHint = () => {
-        if (emailError) return;
-        const suggestion = emailTypoSuggestion(emailInput.value);
-        emailHint.innerHTML = suggestion
-          ? `Did you mean <button type="button" class="btn btn-ghost" id="auth-email-fix">${esc(suggestion)}</button>?`
-          : "";
-        emailHint.querySelector("#auth-email-fix")?.addEventListener("click", () => {
-          emailInput.value = suggestion; savedEmail = suggestion;
-          emailHint.innerHTML = ""; emailInput.focus();
-        });
-      };
-      emailInput.addEventListener("input", showTypoHint);
-      emailInput.addEventListener("blur", showTypoHint);
       showTypoHint();
     };
     draw();

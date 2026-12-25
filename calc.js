@@ -1177,10 +1177,9 @@ export function sharedBackUrl(baseUrl, fromDemo) {
 export function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
-// Strict email validation (format only — this cannot prove a mailbox
-// exists; there is no email sending or MX lookup, and the recovery code
-// remains the way back into an account). Shared rules, mirrored in
-// api/auth.js where the server is the authority.
+// Strict email validation (format only — proving the mailbox is really
+// the user's is the emailed one-time code at sign-up, api/auth.js).
+// Shared rules, mirrored in api/auth.js where the server is authority.
 const EMAIL_LOCAL_CHARS = /^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/;
 const EMAIL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 // Small, well-known disposable/temporary inbox domains, blocked at
@@ -1240,6 +1239,18 @@ export function validateEmail(email, { blockDisposable = false } = {}) {
 }
 export function isValidEmail(email) {
   return validateEmail(email).ok;
+}
+// Typo-hint state for the auth form. The hint must show whenever the
+// address looks like a known typo — on input, on blur and on submit —
+// and it replaces (never hides behind) a stale error from a previous
+// try. On submit it pauses once: the user taps the suggestion to fix
+// the address, or submits the same address again to keep it as typed.
+export function emailTypoHint(email, confirmedEmail = "") {
+  const e = normalizeEmail(email);
+  const suggestion = validateEmail(e).ok ? emailTypoSuggestion(e) : null;
+  if (!suggestion) return { suggestion: null, show: false, blockSubmit: false };
+  const confirmed = normalizeEmail(confirmedEmail) === e;
+  return { suggestion, show: true, blockSubmit: !confirmed };
 }
 export function isValidPassword(password) {
   return typeof password === "string" && password.length >= 8 && password.length <= 200;

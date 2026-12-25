@@ -30,8 +30,7 @@ are stored as people register; login only works for a stored account.
   password, issues a fresh code, and signs out other sessions.
   Logged-in buyers can generate a new code in More > Your account
   (current password required); accounts made before this feature get
-  their first code that way. Still **no reset email** (no mail
-  service): lost password *and* lost code cannot be recovered by you
+  their first code that way. Still **no password-reset email**: lost password *and* lost code cannot be recovered by you
   either — the budget itself is still on their device and the offline
   copy/backup still work.
 - Logging in on a new device does **not** bring the budget with it
@@ -40,6 +39,46 @@ are stored as people register; login only works for a stored account.
 Setup: the same Vercel KV store as short links (below) powers
 accounts (`api/auth.js`). Once KV is connected and redeployed, both
 work; before that, the gate offers continue-without-account.
+
+## Sign-up email code (one-time OTP) — how to switch it on
+
+When the email service is configured, creating an account works like
+this: name/email/password -> a 6-digit code is emailed -> the buyer
+types the code -> only then is the account created (recovery code +
+login follow). The code is stored only as a salted hash, works for
+10 minutes, allows 5 tries, can be resent after 60 seconds (max
+5 codes per email per hour), and dies the moment it is used. If the
+email is already registered, the reply is the same generic "a code is
+on its way" and no email is sent, so sign-up never reveals who has an
+account. This is an email code, not Google Authenticator.
+
+Until the email service is configured, sign-up keeps working directly
+with no code (nothing is faked). To switch codes on:
+
+1. Create a free account at resend.com and make an API key
+   (Resend dashboard -> API Keys -> Create API Key).
+2. In Vercel -> project `payclear` -> Settings -> Environment
+   Variables, add for Production (and Preview if you test there):
+   - `RESEND_API_KEY` = the key from step 1. Setting this alone turns
+     email codes on for every new sign-up.
+   - `OTP_FROM_EMAIL` = who the code email comes from, e.g.
+     `ADHD planner <hello@yourdomain.com>`. Optional: without it the
+     code comes from `ADHD planner <onboarding@resend.dev>`, which
+     Resend only delivers to your own account email until a domain is
+     verified — fine for your own test, not for buyers.
+   - `OTP_REQUIRED` = `1` (optional belt-and-braces: if the key is
+     ever removed, sign-up then stops honestly with "not available
+     yet" instead of silently going back to no-code).
+3. Verify a sending domain in Resend (Resend -> Domains -> Add
+   Domain, then add the DNS records it shows at your domain host).
+   This is what lets code emails reach buyers' inboxes instead of
+   spam, and lets you send from your own address.
+4. Redeploy the Vercel project so the new variables take effect,
+   then test: create an account with your own email, check the code
+   arrives, and confirm a wrong code is refused.
+
+Existing accounts, login and recovery codes are unchanged. The
+offline copy still has no login and no code.
 
 ## The three ways in
 

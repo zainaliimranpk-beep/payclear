@@ -139,10 +139,21 @@ a **recovery code** (shown once at sign-up, only its hash stored);
 password, rotates the code, and kills old sessions. Logged-in users can
 generate a new code in **More > Your account** (current password
 required) — older accounts without a code get one that way. There is
-still **no reset email** (no mail service): lost password *and* lost
+still **no password-reset email**: lost password *and* lost
 code means the account cannot be recovered, and the app says so.
 Setup is the same KV
 store as short links below; no extra step once that is connected.
+
+Sign-up email code: when `RESEND_API_KEY` is set in Vercel, creating
+an account emails a 6-digit one-time code (hashed in KV, 10-minute
+expiry, 5 tries, 60-second resend cooldown) and the account is only
+created when the code is entered (`register` -> `register-verify` in
+`api/auth.js`). `OTP_FROM_EMAIL` sets the sender (fallback
+`onboarding@resend.dev`, test-only until a domain is verified in
+Resend); `OTP_REQUIRED=1` makes a missing key fail honestly with
+`501 email_not_configured` instead of direct sign-up. With neither
+set, registration works directly as before. Full owner steps:
+`docs/CUSTOMER-ACCESS.md`.
 
 ## Personal links (per-customer isolation)
 

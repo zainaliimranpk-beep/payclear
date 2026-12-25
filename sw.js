@@ -1,5 +1,5 @@
 // ADHD planner service worker: cache the app shell so it works fully offline.
-const CACHE = "payclear-v23";
+const CACHE = "payclear-v24";
 const ASSETS = [
   ".",
   "index.html",
