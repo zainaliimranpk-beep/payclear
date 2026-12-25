@@ -1,4 +1,4 @@
-// PayClear core logic. Pure functions, shared by the app and the tests.
+// ADHD planner core logic. Pure functions, shared by the app and the tests.
 // All money is integer minor units (e.g. 3750 = 37.50).
 
 export const ETSY_LINK = ""; // Seller: set the real Etsy shop link here. No placeholder URL is invented, and buyers never see an admin field for it.
@@ -408,7 +408,7 @@ export function parseBackup(text) {
   const data = JSON.parse(text);
   const state = data && data.state ? data.state : data;
   if (!state || typeof state !== "object" || !state.account || !state.settings) {
-    throw new Error("This file does not look like a PayClear backup.");
+    throw new Error("This file does not look like a ADHD planner backup.");
   }
   const base = defaultState();
   return {
@@ -436,7 +436,7 @@ export function billsToICS(state, currency = "USD") {
   const icsText = (v) => String(v ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;")
     .replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PayClear//Bills//EN"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ADHD planner//Bills//EN"];
   for (const bill of state.bills.filter((b) => !b.paid)) {
     const day = bill.dueDate.replace(/-/g, "");
     lines.push(
@@ -445,7 +445,7 @@ export function billsToICS(state, currency = "USD") {
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${day}`,
       `SUMMARY:Bill due: ${icsText(bill.name)} (${formatMoney(bill.amountMinor, currency)})`,
-      "DESCRIPTION:Reminder from PayClear. Your data stays on your device.",
+      "DESCRIPTION:Reminder from ADHD planner. Your data stays on your device.",
       "BEGIN:VALARM",
       "TRIGGER:-P1D",
       "ACTION:DISPLAY",
@@ -1168,7 +1168,7 @@ export function sharedBackUrl(baseUrl, fromDemo) {
 }
 
 /* ---------- accounts: credentials in DB, budget data stays local ----------
-   Online, PayClear asks for an account (email + password). Only those
+   Online, ADHD planner asks for an account (email + password). Only those
    credentials are stored on the server (password hashed). The budget
    itself stays in the user's private local JSON/IndexedDB on their
    device, in a space derived from their account so two accounts on one
@@ -1177,9 +1177,69 @@ export function sharedBackUrl(baseUrl, fromDemo) {
 export function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
-export function isValidEmail(email) {
+// Strict email validation (format only — this cannot prove a mailbox
+// exists; there is no email sending or MX lookup, and the recovery code
+// remains the way back into an account). Shared rules, mirrored in
+// api/auth.js where the server is the authority.
+const EMAIL_LOCAL_CHARS = /^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/;
+const EMAIL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+// Small, well-known disposable/temporary inbox domains, blocked at
+// register only (login/reset stay format-only so nobody is locked out).
+const DISPOSABLE_EMAIL_DOMAINS = [
+  "mailinator.com", "tempmail.com", "temp-mail.org", "10minutemail.com",
+  "guerrillamail.com", "guerrillamailblock.com", "yopmail.com",
+  "throwawaymail.com", "getnada.com", "sharklasers.com", "grr.la",
+  "dispostable.com", "fakeinbox.com", "maildrop.cc", "trashmail.com",
+  "mintemail.com", "mohmal.com", "emailondeck.com", "tempinbox.com",
+  "burnermail.io",
+];
+const EMAIL_DOMAIN_TYPOS = {
+  "gmial.com": "gmail.com", "gamil.com": "gmail.com", "gmai.com": "gmail.com",
+  "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gmaill.com": "gmail.com",
+  "gnail.com": "gmail.com", "hotmial.com": "hotmail.com", "hotmal.com": "hotmail.com",
+  "hotmail.co": "hotmail.com", "hotmail.con": "hotmail.com", "outlok.com": "outlook.com",
+  "outlook.co": "outlook.com", "outlook.con": "outlook.com", "yaho.com": "yahoo.com",
+  "yahoo.co": "yahoo.com", "yahoo.con": "yahoo.com", "yhaoo.com": "yahoo.com",
+  "iclod.com": "icloud.com", "icloud.co": "icloud.com", "icloud.con": "icloud.com",
+  "protonmal.com": "protonmail.com", "live.co": "live.com", "live.con": "live.com",
+};
+export function emailDomain(email) {
   const e = normalizeEmail(email);
-  return e.length >= 3 && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+  const at = e.lastIndexOf("@");
+  return at > 0 ? e.slice(at + 1) : "";
+}
+export function isDisposableEmail(email) {
+  const d = emailDomain(email);
+  return DISPOSABLE_EMAIL_DOMAINS.some((x) => d === x || d.endsWith("." + x));
+}
+export function emailTypoSuggestion(email) {
+  const e = normalizeEmail(email);
+  const fixed = EMAIL_DOMAIN_TYPOS[emailDomain(e)];
+  return fixed ? e.slice(0, e.lastIndexOf("@") + 1) + fixed : null;
+}
+// -> { ok, email, reason?, suggestion? } reason: empty|too_long|spaces|
+//    format|local|domain|tld|disposable. Disposable only fails when
+//    blockDisposable is set (register); typo suggestion never blocks.
+export function validateEmail(email, { blockDisposable = false } = {}) {
+  const e = normalizeEmail(email);
+  const fail = (reason) => ({ ok: false, email: e, reason, suggestion: emailTypoSuggestion(e) });
+  if (!e) return fail("empty");
+  if (e.length > 254) return fail("too_long");
+  if (/\s/.test(e)) return fail("spaces");
+  const parts = e.split("@");
+  if (parts.length !== 2) return fail("format");
+  const [local, domain] = parts;
+  if (!local || local.length > 64 || !EMAIL_LOCAL_CHARS.test(local) ||
+      local.startsWith(".") || local.endsWith(".") || local.includes("..")) return fail("local");
+  if (!domain || domain.length > 253 || domain.includes("..")) return fail("domain");
+  const labels = domain.split(".");
+  if (labels.length < 2 || labels.some((l) => !l || l.length > 63 || !EMAIL_LABEL.test(l))) return fail("domain");
+  if (!/^[a-z]{2,}$/.test(labels[labels.length - 1])) return fail("tld");
+  if (blockDisposable && isDisposableEmail(e)) return fail("disposable");
+  return { ok: true, email: e, suggestion: emailTypoSuggestion(e) };
+}
+export function isValidEmail(email) {
+  return validateEmail(email).ok;
 }
 export function isValidPassword(password) {
   return typeof password === "string" && password.length >= 8 && password.length <= 200;
@@ -1403,7 +1463,7 @@ function stripSensitive(value) {
 }
 
 // The state that goes into a share link: normalized, demo flag off, and
-// anything sensitive-looking removed. PayClear never holds bank details,
+// anything sensitive-looking removed. ADHD planner never holds bank details,
 // but strip defensively so a share can never carry them.
 export function shareableState(state) {
   const clean = parseBackup(JSON.stringify({ state: stripSensitive(state) }));
@@ -1569,7 +1629,7 @@ export function shareSummaryText(state, today = todayISO()) {
   const debt = debtSummary(state);
   const name = (state.settings.name || "").trim();
   const lines = [
-    `My PayClear budget${name ? ` (${name})` : ""} — ${today}`,
+    `My ADHD planner budget${name ? ` (${name})` : ""} — ${today}`,
     r.isNegative
       ? `Safe to spend until payday: short by ${fmt(r.shortfallMinor)} (needs a look together)`
       : `Safe to spend until payday: ${fmt(r.safeMinor)} (about ${fmt(r.perDayMinor)} a day, ${r.days} days)`,
@@ -1581,7 +1641,7 @@ export function shareSummaryText(state, today = todayISO()) {
     debt.totalMinor > 0
       ? `Debt: ${fmt(debt.totalMinor)} left, minimums ${fmt(debt.minimumsMinor)} a month`
       : "Debt: none",
-    "Shared from PayClear. Budget numbers only — no bank details.",
+    "Shared from ADHD planner. Budget numbers only — no bank details.",
   ];
   return lines.join("\n");
 }

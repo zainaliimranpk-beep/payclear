@@ -1,4 +1,4 @@
-// PayClear user accounts — Vercel serverless function.
+// ADHD planner user accounts — Vercel serverless function.
 //
 // Only credentials live in the database: email, optional name, and a salted
 // scrypt password hash. Budget data is NEVER stored here; it stays in the
@@ -35,7 +35,6 @@ const USER_PREFIX = "payclear:user:";
 const SESSION_PREFIX = "payclear:session:";
 const FAIL_PREFIX = "payclear:loginfail:";
 const RESET_FAIL_PREFIX = "payclear:resetfail:";
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function storageConfig(env = process.env) {
   const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL || "";
@@ -46,9 +45,69 @@ function storageConfig(env = process.env) {
 function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
-function isValidEmail(email) {
+// Strict email validation (format only — this cannot prove a mailbox
+// exists; there is no email sending or MX lookup, and the recovery code
+// remains the way back into an account). Shared rules, mirrored in
+// api/auth.js where the server is the authority.
+const EMAIL_LOCAL_CHARS = /^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/;
+const EMAIL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+// Small, well-known disposable/temporary inbox domains, blocked at
+// register only (login/reset stay format-only so nobody is locked out).
+const DISPOSABLE_EMAIL_DOMAINS = [
+  "mailinator.com", "tempmail.com", "temp-mail.org", "10minutemail.com",
+  "guerrillamail.com", "guerrillamailblock.com", "yopmail.com",
+  "throwawaymail.com", "getnada.com", "sharklasers.com", "grr.la",
+  "dispostable.com", "fakeinbox.com", "maildrop.cc", "trashmail.com",
+  "mintemail.com", "mohmal.com", "emailondeck.com", "tempinbox.com",
+  "burnermail.io",
+];
+const EMAIL_DOMAIN_TYPOS = {
+  "gmial.com": "gmail.com", "gamil.com": "gmail.com", "gmai.com": "gmail.com",
+  "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gmaill.com": "gmail.com",
+  "gnail.com": "gmail.com", "hotmial.com": "hotmail.com", "hotmal.com": "hotmail.com",
+  "hotmail.co": "hotmail.com", "hotmail.con": "hotmail.com", "outlok.com": "outlook.com",
+  "outlook.co": "outlook.com", "outlook.con": "outlook.com", "yaho.com": "yahoo.com",
+  "yahoo.co": "yahoo.com", "yahoo.con": "yahoo.com", "yhaoo.com": "yahoo.com",
+  "iclod.com": "icloud.com", "icloud.co": "icloud.com", "icloud.con": "icloud.com",
+  "protonmal.com": "protonmail.com", "live.co": "live.com", "live.con": "live.com",
+};
+function emailDomain(email) {
   const e = normalizeEmail(email);
-  return e.length >= 3 && e.length <= 254 && EMAIL_PATTERN.test(e);
+  const at = e.lastIndexOf("@");
+  return at > 0 ? e.slice(at + 1) : "";
+}
+function isDisposableEmail(email) {
+  const d = emailDomain(email);
+  return DISPOSABLE_EMAIL_DOMAINS.some((x) => d === x || d.endsWith("." + x));
+}
+function emailTypoSuggestion(email) {
+  const e = normalizeEmail(email);
+  const fixed = EMAIL_DOMAIN_TYPOS[emailDomain(e)];
+  return fixed ? e.slice(0, e.lastIndexOf("@") + 1) + fixed : null;
+}
+// -> { ok, email, reason?, suggestion? } reason: empty|too_long|spaces|
+//    format|local|domain|tld|disposable. Disposable only fails when
+//    blockDisposable is set (register); typo suggestion never blocks.
+function validateEmail(email, { blockDisposable = false } = {}) {
+  const e = normalizeEmail(email);
+  const fail = (reason) => ({ ok: false, email: e, reason, suggestion: emailTypoSuggestion(e) });
+  if (!e) return fail("empty");
+  if (e.length > 254) return fail("too_long");
+  if (/\s/.test(e)) return fail("spaces");
+  const parts = e.split("@");
+  if (parts.length !== 2) return fail("format");
+  const [local, domain] = parts;
+  if (!local || local.length > 64 || !EMAIL_LOCAL_CHARS.test(local) ||
+      local.startsWith(".") || local.endsWith(".") || local.includes("..")) return fail("local");
+  if (!domain || domain.length > 253 || domain.includes("..")) return fail("domain");
+  const labels = domain.split(".");
+  if (labels.length < 2 || labels.some((l) => !l || l.length > 63 || !EMAIL_LABEL.test(l))) return fail("domain");
+  if (!/^[a-z]{2,}$/.test(labels[labels.length - 1])) return fail("tld");
+  if (blockDisposable && isDisposableEmail(e)) return fail("disposable");
+  return { ok: true, email: e, suggestion: emailTypoSuggestion(e) };
+}
+function isValidEmail(email) {
+  return validateEmail(email).ok;
 }
 function isValidPassword(password) {
   return typeof password === "string" && password.length >= 8 && password.length <= 200;
@@ -245,7 +304,9 @@ async function handler(req, res) {
     }
     const email = normalizeEmail(body.email);
     const password = body.password;
-    if (!isValidEmail(email)) return send(res, 400, { error: "invalid_email" });
+    const emailCheck = validateEmail(email, { blockDisposable: action === "register" });
+    if (!emailCheck.ok) return send(res, 400,
+      { error: emailCheck.reason === "disposable" ? "disposable_email" : "invalid_email" });
     if (!isValidPassword(password)) return send(res, 400, { error: "weak_password" });
 
     if (action === "register") {
@@ -286,7 +347,7 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports._test = {
-  storageConfig, normalizeEmail, isValidEmail, isValidPassword,
+  storageConfig, normalizeEmail, isValidEmail, validateEmail, isDisposableEmail, emailTypoSuggestion, isValidPassword,
   hashPassword, verifyPassword, userKey, sessionKey, readCookie,
   SESSION_COOKIE, SESSION_SECONDS, MAX_FAILED_LOGINS,
   generateRecoveryCode, normalizeRecoveryCode, isValidRecoveryCode,

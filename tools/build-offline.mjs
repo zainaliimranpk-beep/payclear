@@ -1,9 +1,9 @@
-// Build the offline copy of PayClear. No dependencies; run with:
+// Build the offline copy of ADHD planner. No dependencies; run with:
 //   node tools/build-offline.mjs
 // Produces:
-//   dist-offline/PayClear.html        single self-contained file (double-click to open)
-//   dist-offline/payclear-offline.zip PayClear.html + START-HERE.txt
-//   offline/PayClear.html             same single file, kept in the repo for direct download
+//   dist-offline/ADHD-planner.html        single self-contained file (double-click to open)
+//   dist-offline/adhd-planner-offline.zip ADHD-planner.html + START-HERE.txt
+//   offline/ADHD-planner.html             same single file, kept in the repo for direct download
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,12 +39,12 @@ const head = html.split("</head>")[0];
 if (/<link[^>]+href="(?!data:)[^"]*"/.test(head) || /<script[^>]+src=/.test(html)) {
   throw new Error("offline HTML still references an external file");
 }
-html = html.replace(/<title>[^<]*<\/title>/, "<title>PayClear (offline) — safe to spend today</title>");
+html = html.replace(/<title>[^<]*<\/title>/, "<title>ADHD planner (offline) — safe to spend today</title>");
 
 mkdirSync(join(root, "dist-offline"), { recursive: true });
 mkdirSync(join(root, "offline"), { recursive: true });
-writeFileSync(join(root, "dist-offline", "PayClear.html"), html);
-writeFileSync(join(root, "offline", "PayClear.html"), html);
+writeFileSync(join(root, "dist-offline", "ADHD-planner.html"), html);
+writeFileSync(join(root, "offline", "ADHD-planner.html"), html);
 
 /* ---------- minimal zip writer (deflate) ---------- */
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -107,10 +107,10 @@ function zip(files) {
 }
 
 const zipBuf = zip([
-  { name: "PayClear.html", data: Buffer.from(html, "utf8") },
+  { name: "ADHD-planner.html", data: Buffer.from(html, "utf8") },
   { name: "START-HERE.txt", data: Buffer.from(read("docs/START-HERE.txt"), "utf8") },
 ]);
-writeFileSync(join(root, "dist-offline", "payclear-offline.zip"), zipBuf);
+writeFileSync(join(root, "dist-offline", "adhd-planner-offline.zip"), zipBuf);
 
-console.log(`PayClear.html  ${Buffer.byteLength(html)} bytes`);
-console.log(`payclear-offline.zip  ${zipBuf.length} bytes`);
+console.log(`ADHD-planner.html  ${Buffer.byteLength(html)} bytes`);
+console.log(`adhd-planner-offline.zip  ${zipBuf.length} bytes`);

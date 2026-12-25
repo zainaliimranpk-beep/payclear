@@ -1,8 +1,8 @@
-# PayClear
+# ADHD planner
 
 **See what is safe to spend today, without doing the maths.**
 
-PayClear is an original, mobile-first budgeting planner for adults who find
+ADHD planner is an original, mobile-first budgeting planner for adults who find
 budgeting overwhelming, including people with ADHD. One calm number, plain
 words, no guilt, no streaks. It is a proper deployable static web app: no
 build step. Online there is a simple email/password account, but only
@@ -70,7 +70,7 @@ stays on the device. Two tiny serverless functions (`api/auth.js`,
 ### More
 - **Setup**: currency picker (36 currencies with symbols), starting balance,
   envelope rollover toggle with a plain explanation, and an illustrated
-  **How PayClear works** guide (also linked from onboarding).
+  **How ADHD planner works** guide (also linked from onboarding).
 - **Track anything in one dialog**: Spending, Debt payment, Savings, or
   Income, with the category list adapting to the type and remaining/target
   context shown inline, plus note, date, and a monthly-repeat flag.
@@ -113,7 +113,7 @@ More > Demo shows a copyable demo link.
 
 ## Accounts (online) — credentials only, budget stays local
 
-Online, PayClear opens with a friendly login/register screen
+Online, ADHD planner opens with a friendly login/register screen
 (`api/auth.js`, same KV store as short links). **Only credentials are
 stored in the database**: email, optional name, and a salted scrypt
 password hash (never the plain password). Sessions are a random token
@@ -193,10 +193,10 @@ the app quietly offers the private long link instead — nothing breaks.
 node tools/build-offline.mjs
 ```
 
-produces `dist-offline/PayClear.html` (the whole app in one file —
-double-click to open, no server, no install), `dist-offline/payclear-offline.zip`
+produces `dist-offline/ADHD-planner.html` (the whole app in one file —
+double-click to open, no server, no install), `dist-offline/adhd-planner-offline.zip`
 (that file plus `START-HERE.txt` setup instructions), and refreshes
-`offline/PayClear.html` in the repo for direct download. Rebuild after any
+`offline/ADHD-planner.html` in the repo for direct download. Rebuild after any
 app change so the offline copy stays current.
 
 ## Privacy
@@ -206,7 +206,7 @@ salted password hash) are stored on the server; budget data is stored
 on the device in IndexedDB (integer minor units, so no rounding
 drift), namespaced per account/personal space, and is never uploaded —
 except a short share-link snapshot the user creates on purpose
-(30 days, then deleted). Export a JSON backup from **More**; PayClear
+(30 days, then deleted). Export a JSON backup from **More**; ADHD planner
 reminds you gently when one is due.
 
 ## Run locally
@@ -265,5 +265,5 @@ No placeholder URL is invented.
 
 ## Notes
 
-PayClear is a planning tool, not financial or medical advice. Demo mode is
+ADHD planner is a planning tool, not financial or medical advice. Demo mode is
 clearly labelled sample data with a reset button.

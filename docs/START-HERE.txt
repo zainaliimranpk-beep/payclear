@@ -1,14 +1,14 @@
-PayClear — start here (offline copy)
+ADHD planner — start here (offline copy)
 ====================================
 
-PayClear shows one clear number: what is safe to spend today,
+ADHD planner shows one clear number: what is safe to spend today,
 without doing the maths.
 
 Simple setup (about one minute)
 --------------------------------
 1. Unzip this file anywhere you like, for example your Documents
    folder or your phone's Downloads folder.
-2. Double-click (or tap) PayClear.html. It opens in your normal
+2. Double-click (or tap) ADHD-planner.html. It opens in your normal
    web browser. No install, no login, no internet needed.
    (This offline copy never asks for an account.)
 3. Bookmark the page, or use your browser menu's
@@ -28,9 +28,9 @@ link can never show your entries.
 Please back up now and then
 ---------------------------
 Because your data lives in your browser, clearing the browser's
-site data would erase it. In PayClear, open More > Backup >
+site data would erase it. In ADHD planner, open More > Backup >
 Export backup (JSON) and keep that file somewhere safe.
-To move to a new phone or computer, open PayClear there and
+To move to a new phone or computer, open ADHD planner there and
 import the backup file.
 
 Demo and full version
@@ -40,4 +40,4 @@ can try everything. The full version has no limit: your own
 personal link online, or this offline copy, is yours to use
 without limits.
 
-PayClear is a planning tool, not financial or medical advice.
+ADHD planner is a planning tool, not financial or medical advice.

@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, isFreshState, isValidEmail, isValidPassword, personalLink, shouldShowOnboarding,
+  accountSpaceId, authGateDecision, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -544,7 +544,7 @@ function openSpent(preset = {}) { openTrack("spending", preset); }
 function openIncome(preset = {}) { openTrack("income", preset); }
 
 function openGuide() {
-  openSheet("How PayClear works", `
+  openSheet("How ADHD planner works", `
     <p class="muted">One calm number, four simple tabs. Here is the whole idea.</p>
     <div class="guide-grid">
       <div class="guide-card">
@@ -952,7 +952,7 @@ function openOnboarding() {
     </form>
     <div class="stack">
       <button type="button" class="btn btn-soft btn-block" id="ob-demo">Try the demo first</button>
-      <button type="button" class="btn btn-ghost btn-block" id="ob-guide">How PayClear works</button>
+      <button type="button" class="btn btn-ghost btn-block" id="ob-guide">How ADHD planner works</button>
       <button type="button" class="btn btn-ghost btn-block" id="ob-skip">Skip for now</button>
     </div>
     <p class="hint">No bank connection. Your budget data stays on this device; only login details are stored online.</p>`);
@@ -1020,7 +1020,7 @@ function renderToday() {
   if (needsSetup) {
     if (lastSafeAnnounced !== "setup") {
       lastSafeAnnounced = "setup";
-      announce("Welcome to PayClear. Add your current balance to see what is safe to spend.");
+      announce("Welcome to ADHD planner. Add your current balance to see what is safe to spend.");
     }
   } else if (lastSafeAnnounced !== r.safeMinor) {
     lastSafeAnnounced = r.safeMinor;
@@ -1039,7 +1039,7 @@ function renderToday() {
           <p class="safe-label">${needsSetup ? "Let us find your number" : r.isNegative ? "Shortfall until payday" : "Safe to spend until payday"}</p>
           <p class="safe-number ${!needsSetup && r.isNegative ? "is-negative" : ""}" aria-live="polite">${needsSetup ? "—" : money(Math.abs(r.safeMinor))}</p>
           ${needsSetup
-            ? `<p class="per-day">Add your current balance and next payday, and PayClear will work out what is safe to spend. Nothing is wrong — it just needs your starting numbers.</p>`
+            ? `<p class="per-day">Add your current balance and next payday, and ADHD planner will work out what is safe to spend. Nothing is wrong — it just needs your starting numbers.</p>`
             : r.isNegative
             ? `<p class="per-day">That is <strong>${money(r.shortfallMinor)} more</strong> than is free right now.</p>`
             : `<p class="per-day">Today's gentle guide: <strong>${money(r.perDayMinor)}</strong></p>`}
@@ -1642,7 +1642,7 @@ function renderGoals() {
             </div>
             ${(() => { const pace = savingsPace(state, g);
               if (pace.done) return '<p class="hint"><span class="badge badge-done">On track</span> Target reached.</p>';
-              if (!pace.perMonthMinor) return '<p class="hint">Add a target date and PayClear will work out a monthly amount.</p>';
+              if (!pace.perMonthMinor) return '<p class="hint">Add a target date and ADHD planner will work out a monthly amount.</p>';
               return `<p class="hint">To reach this by ${friendlyDate(g.targetDate)}, about <strong>${money(pace.perMonthMinor)} a month</strong> for ${pace.months} month${pace.months === 1 ? "" : "s"}.
                 ${pace.onTrack
                   ? '<span class="badge badge-done">On track</span>'
@@ -1860,7 +1860,7 @@ function renderMore() {
         Currency and envelope rollover live in Settings below, in one place.</p>
         <p><button class="btn btn-block" type="submit">Save setup</button></p>
       </form>
-      <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How PayClear works</button>
+      <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How ADHD planner works</button>
     ${foldClose()}
 
     ${foldOpen("insights-card", "Insights", "A calm snapshot of this month")}
@@ -1998,7 +1998,7 @@ function renderMore() {
 
     ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
       <p class="muted">Give access to any person — partner, family or friend — without sharing bank details.
-      PayClear has no bank connection, so a share link only carries your budget numbers.</p>
+      ADHD planner has no bank connection, so a share link only carries your budget numbers.</p>
       <p class="hint"><strong>How it works:</strong> the link holds a snapshot of your budget today.
       The other person opens it and can browse and analyse every page in their own separate space —
       your numbers and theirs never mix. It is <strong>not live</strong>: when your budget changes,
@@ -2032,7 +2032,7 @@ function renderMore() {
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
         ${window.location.protocol === "file:" ? `<p class="hint">You are using the offline file copy. A share link only opens where the
-          PayClear page itself can be reached, so for someone else the backup file or the summary below works better.</p>` : ""}
+          ADHD planner page itself can be reached, so for someone else the backup file or the summary below works better.</p>` : ""}
         <label class="field" for="share-summary-input">Short summary (for messaging apps)</label>
         <textarea id="share-summary-input" rows="7" readonly>${esc(shareSummaryText(state))}</textarea>
         <button type="button" class="btn btn-ghost btn-block" data-action="copy-link" data-id="share-summary-input">Copy summary</button>
@@ -2082,7 +2082,7 @@ function renderMore() {
           Small celebration when a bill is paid or a goal moves</label>
         <p><button class="btn btn-block" type="submit">Save settings</button></p>
       </form>
-      ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install PayClear on this device</button>' : ""}
+      ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install ADHD planner on this device</button>' : ""}
     ${foldClose()}
 
     ${foldOpen("personal-card", "Your personal link", "Your own private space on this device")}
@@ -2107,7 +2107,7 @@ function renderMore() {
         <li>Entries are stored in this browser only. Your budget is never uploaded; only login details (email + scrambled password) are stored online, plus a short share snapshot if you create one.</li>
         <li>Each personal link opens a separate space. Another person's link cannot show your entries.</li>
         <li>Clearing this browser's site data would erase your space, so export a backup now and then.</li>
-        <li>To use PayClear on another device, export a backup here and import it there.</li>
+        <li>To use ADHD planner on another device, export a backup here and import it there.</li>
       </ul>
     ${foldClose()}
 
@@ -2125,8 +2125,8 @@ function renderMore() {
       </div>
     ${foldClose()}
 
-    ${foldOpen("about-card", "About PayClear", "Privacy, installing and shortcuts", true)}
-      <p>PayClear shows one clear number: what is safe to spend until payday. No bank connection. Works offline after the first load.</p>
+    ${foldOpen("about-card", "About ADHD planner", "Privacy, installing and shortcuts", true)}
+      <p>ADHD planner shows one clear number: what is safe to spend until payday. No bank connection. Works offline after the first load.</p>
       <h3>Your data, in short</h3>
       <ul class="shortcut-list">
         <li>Your budget stays on this device. It is not uploaded.</li>
@@ -2135,11 +2135,11 @@ function renderMore() {
         <li>The offline copy has no login. It just opens.</li>
         <li>Forgot your password? Use your recovery code. There is no reset email, so keep the code safe.</li>
       </ul>
-      <p class="muted">PayClear is a planning tool, not financial or medical advice.</p>
+      <p class="muted">ADHD planner is a planning tool, not financial or medical advice.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
-        ? "Tap the install button in Settings above, then PayClear lives on your home screen and works offline."
-        : "In your browser menu choose “Add to Home Screen” or “Install app”. After the first load, PayClear works fully offline."}
+        ? "Tap the install button in Settings above, then ADHD planner lives on your home screen and works offline."
+        : "In your browser menu choose “Add to Home Screen” or “Install app”. After the first load, ADHD planner works fully offline."}
         <span id="net-status">${navigator.onLine ? "You are online right now." : "You are offline. Everything still works."}</span></p>
       <h3>Keyboard shortcuts (desktop)</h3>
       <ul class="shortcut-list">
@@ -2167,9 +2167,9 @@ function render() {
   if (net) {
     net.hidden = navigator.onLine && !updateReady;
     net.innerHTML = updateReady
-      ? `<span>A new version of PayClear is ready.</span>
+      ? `<span>A new version of ADHD planner is ready.</span>
          <button type="button" class="btn btn-small" data-action="apply-update">Refresh to update</button>`
-      : `<span>You are offline. PayClear still works, and your data stays here.</span>`;
+      : `<span>You are offline. ADHD planner still works, and your data stays here.</span>`;
   }
   const demoBanner = $("#demo-banner");
   demoBanner.hidden = !state.settings.demo;
@@ -2194,7 +2194,7 @@ function render() {
       `<span><strong>Shared budget.</strong> You are viewing a budget someone shared with you.
        It lives in its own space on this device — your own numbers are separate and untouched.
        Changes here stay on this device only; they do not go back to the sender.</span>
-       <a class="btn btn-small" style="text-decoration:none" href="${esc(sharedBackUrl(window.location.href, fromDemo))}">${fromDemo ? "Back to demo" : "Back to my PayClear"}</a>`;
+       <a class="btn btn-small" style="text-decoration:none" href="${esc(sharedBackUrl(window.location.href, fromDemo))}">${fromDemo ? "Back to demo" : "Back to my ADHD planner"}</a>`;
     }
   }
 
@@ -2345,7 +2345,7 @@ document.addEventListener("click", async (e) => {
       showToast("Private long link ready instead. Only send it to someone you trust.", false);
     };
     if (!/^https?:$/.test(window.location.protocol)) {
-      fallback("Short links need the online PayClear site, so here is the private long link instead — it never leaves your device.");
+      fallback("Short links need the online ADHD planner site, so here is the private long link instead — it never leaves your device.");
     } else {
       showToast("Creating your short link…", false);
       try {
@@ -2371,7 +2371,7 @@ document.addEventListener("click", async (e) => {
   }
   else if (action === "native-share") {
     try {
-      await navigator.share({ title: "My PayClear budget", text: "Here is my PayClear budget snapshot. Budget numbers only — no bank details.", url: shortShareLinkValue || shareLinkValue });
+      await navigator.share({ title: "My ADHD planner budget", text: "Here is my ADHD planner budget snapshot. Budget numbers only — no bank details.", url: shortShareLinkValue || shareLinkValue });
     } catch { /* user cancelled the share sheet */ }
   }
   else if (action === "share-view" && pendingShare) {
@@ -2383,12 +2383,12 @@ document.addEventListener("click", async (e) => {
     window.location.href = `${window.location.href.split(/[?#]/)[0]}?space=${sharedId}${fromDemo ? "&from=demo" : ""}`;
   }
   else if (action === "share-copy-mine" && pendingShare) {
-    if (window.confirm("Copy this shared budget into your PayClear? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
+    if (window.confirm("Copy this shared budget into your ADHD planner? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
       const shared = pendingShare.state;
       pendingShare = null;
       clearShareHash();
       closeSheet();
-      await mutate("Shared budget copied into your PayClear.", () => { state = shared; }, null, { free: true });
+      await mutate("Shared budget copied into your ADHD planner.", () => { state = shared; }, null, { free: true });
       setView("today"); render();
     }
   }
@@ -2564,7 +2564,7 @@ document.addEventListener("click", async (e) => {
     }
   }
   else if (action === "export-backup") {
-    download(`payclear-backup-${todayISO()}.json`, serializeBackup(state));
+    download(`adhd-planner-backup-${todayISO()}.json`, serializeBackup(state));
     state.settings.lastBackupAt = new Date().toISOString();
     backupDismissed = true;
     await save(); render();
@@ -2593,7 +2593,7 @@ document.addEventListener("click", async (e) => {
     installPrompt = null; render();
   }
   else if (action === "reset-all") {
-    if (window.confirm("Erase all PayClear data on this device? Export a backup first if you want to keep it.")) {
+    if (window.confirm("Erase all ADHD planner data on this device? Export a backup first if you want to keep it.")) {
       undoStack = [];
       clearOnboardingSeen();
       state = defaultState();
@@ -2839,14 +2839,14 @@ function openShareSheet() {
   if (!pendingShare) return;
   const shared = pendingShare.state;
   const who = (shared.settings.name || "").trim();
-  openSheet("Someone shared their PayClear budget with you", `
+  openSheet("Someone shared their ADHD planner budget with you", `
     <p>${who ? `<strong>${esc(who)}</strong> shared` : "Someone shared"} a snapshot of their budget
     ${pendingShare.sharedOn ? `from ${esc(pendingShare.sharedOn)}` : ""}. Budget numbers only — no bank details.</p>
     <p class="muted">Viewing it opens it in a separate space on this device, so your own numbers stay
     exactly as they are. It is a snapshot, not live: their later changes will not appear here.</p>
     <div class="stack">
       <button type="button" class="btn btn-block" data-action="share-view">View it (separate space)</button>
-      <button type="button" class="btn btn-soft btn-block" data-action="share-copy-mine">Copy into my PayClear</button>
+      <button type="button" class="btn btn-soft btn-block" data-action="share-copy-mine">Copy into my ADHD planner</button>
       <button type="button" class="btn btn-ghost btn-block" data-action="share-dismiss">Dismiss</button>
     </div>`);
 }
@@ -2861,6 +2861,7 @@ function openShareSheet() {
    buyer is never locked out of their own numbers. */
 const AUTH_ERRORS = {
   invalid_email: "That email does not look right. Check it and try again.",
+  disposable_email: "That looks like a temporary email address. Please use an email you will keep, so your account stays yours.",
   weak_password: "Please choose a password of at least 8 characters.",
   account_exists: "An account with that email already exists. Try logging in instead.",
   invalid_credentials: "That email and password do not match an account. Check them and try again, or create an account below.",
@@ -2884,7 +2885,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     const drawRecovery = (code, user) => {
       overlay.innerHTML = `
       <section class="card auth-card">
-        <div class="brand" aria-label="PayClear"><span class="brand-mark" aria-hidden="true">✓</span><span>PayClear</span></div>
+        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
         <h1 id="auth-title">Your recovery code</h1>
         <p class="muted">Write this down and keep it somewhere safe. It is shown
         <strong>once</strong> — we only store a scrambled copy, so nobody can show it again.</p>
@@ -2896,7 +2897,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         <div class="stack">
           <button type="button" class="btn btn-block" id="auth-recovery-copy">Copy code</button>
           <label class="check-row"><input type="checkbox" id="auth-recovery-ack"> I have written my recovery code down somewhere safe.</label>
-          <button type="button" class="btn btn-big" id="auth-recovery-done" disabled>Continue to PayClear</button>
+          <button type="button" class="btn btn-big" id="auth-recovery-done" disabled>Continue to ADHD planner</button>
         </div>
       </section>`;
       overlay.querySelector("#auth-recovery-copy").addEventListener("click", async () => {
@@ -2912,10 +2913,10 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
       });
       overlay.querySelector("#auth-recovery-copy")?.focus();
     };
-    const draw = (error = "") => {
+    const draw = (error = "", emailError = "") => {
       overlay.innerHTML = `
       <section class="card auth-card">
-        <div class="brand" aria-label="PayClear"><span class="brand-mark" aria-hidden="true">✓</span><span>PayClear</span></div>
+        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
         <h1 id="auth-title">${mode === "login" ? "Welcome back" : mode === "forgot" ? "Forgot your password?" : "Create your account"}</h1>
         <p class="muted">See what is safe to spend today, without doing the maths.</p>
         <p class="hint">Only your email and a scrambled (hashed) password are stored online.
@@ -2929,7 +2930,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
           ${mode === "register" ? `<label class="field" for="auth-name">Your name (optional)</label>
           <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex" value="${esc(savedName)}">` : ""}
           <label class="field" for="auth-email">Email</label>
-          <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(savedEmail)}">
+          <input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(savedEmail)}"
+            aria-describedby="auth-email-hint"${emailError ? ' aria-invalid="true"' : ""}>
+          <p class="hint" id="auth-email-hint" aria-live="polite">${emailError ? `<strong>${esc(emailError)}</strong>` : ""}</p>
           ${mode === "forgot" ? `<label class="field" for="auth-recovery">Recovery code</label>
           <input id="auth-recovery" name="recoveryCode" type="text" autocomplete="off" required placeholder="ABCD-EFGH-JKMN-PQRS">` : ""}
           <label class="field" for="auth-password">${mode === "forgot" ? "New password" : "Password"}</label>
@@ -2966,7 +2969,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         const password = String(f.get("password") || "");
         savedEmail = email; // keep the email on failure; only the password clears
         savedName = String(f.get("name") || "").trim() || savedName;
-        if (!isValidEmail(email)) return draw(AUTH_ERRORS.invalid_email);
+        const emailCheck = validateEmail(email, { blockDisposable: mode === "register" });
+        if (!emailCheck.ok) return draw("", emailCheck.reason === "disposable"
+          ? AUTH_ERRORS.disposable_email : AUTH_ERRORS.invalid_email);
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
         const btn = e.target.querySelector("button[type=submit]");
         btn.disabled = true;
@@ -2986,7 +2991,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
             note = "The login service could not be reached just now, so you can continue without an account on this device.";
             allowFallback = true;
           }
-          draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
+          if (body.error === "invalid_email" || body.error === "disposable_email")
+            draw("", AUTH_ERRORS[body.error]);
+          else draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
         } catch {
           note = "You seem to be offline, so you can continue without an account on this device.";
           allowFallback = true;
@@ -2994,7 +3001,24 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         }
       });
       // After a failed try, put the cursor back in the (cleared) password box.
-      overlay.querySelector(error && savedEmail ? "#auth-password" : "#auth-email")?.focus();
+      overlay.querySelector(emailError || !error || !savedEmail ? "#auth-email" : "#auth-password")?.focus();
+      // Gentle typo hint (never changes the address for the user).
+      const emailInput = overlay.querySelector("#auth-email");
+      const emailHint = overlay.querySelector("#auth-email-hint");
+      const showTypoHint = () => {
+        if (emailError) return;
+        const suggestion = emailTypoSuggestion(emailInput.value);
+        emailHint.innerHTML = suggestion
+          ? `Did you mean <button type="button" class="btn btn-ghost" id="auth-email-fix">${esc(suggestion)}</button>?`
+          : "";
+        emailHint.querySelector("#auth-email-fix")?.addEventListener("click", () => {
+          emailInput.value = suggestion; savedEmail = suggestion;
+          emailHint.innerHTML = ""; emailInput.focus();
+        });
+      };
+      emailInput.addEventListener("input", showTypoHint);
+      emailInput.addEventListener("blur", showTypoHint);
+      showTypoHint();
     };
     draw();
   });

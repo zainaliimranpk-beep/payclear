@@ -121,6 +121,12 @@ sec("backend-auth-validation");
   eq(AT.normalizeEmail(null), "", "normalizeEmail null");
   eq(AT.normalizeEmail(42), "", "normalizeEmail number");
   eq(AT.normalizeEmail(undefined), "", "normalizeEmail undefined");
+  for (const bad of [".a@b.co","a.@b.co","a..b@b.co","a@-b.co","a@b-.co","a@b.c0","a@b_co.com",
+    `${"a".repeat(65)}@b.co`, `a@${"b".repeat(64)}.co`])
+    eq(AT.isValidEmail(bad), false, `server strict invalid ${bad.slice(0,24)}`);
+  eq(AT.emailTypoSuggestion("x@gamil.com"), "x@gmail.com", "server typo suggestion");
+  eq(AT.isDisposableEmail("x@10minutemail.com"), true, "server disposable");
+  eq(AT.validateEmail("x@tempmail.com", { blockDisposable: true }).reason, "disposable", "server disposable reason");
   // password matrix
   for (const [pw, want] of [["1234567", false], ["12345678", true], ["", false], ["        ", true],
     ["p".repeat(200), true], ["p".repeat(201), false], [null, false], [12345678, false],
@@ -240,6 +246,8 @@ sec("backend-auth-handler");
       ["register 7-char pw", { action: "register", email: "v@example.com", password: "1234567" }, "weak_password"],
       ["register 201-char pw", { action: "register", email: "v@example.com", password: "p".repeat(201) }, "weak_password"],
       ["login bad email", { action: "login", email: "nope", password: "password1" }, "invalid_email"],
+      ["register disposable", { action: "register", email: "x@mailinator.com", password: "password1" }, "disposable_email"],
+      ["register strict dots", { action: "register", email: "a..b@example.com", password: "password1" }, "invalid_email"],
       ["login short pw", { action: "login", email: "v@example.com", password: "short" }, "weak_password"],
       ["reset bad email", { action: "reset-with-code", email: "nope", recoveryCode: "ABCD-EFGH-JKMN-PQRS", newPassword: "password1" }, "invalid_email"],
       ["reset short pw", { action: "reset-with-code", email: "v@example.com", recoveryCode: "ABCD-EFGH-JKMN-PQRS", newPassword: "short" }, "weak_password"],
@@ -1422,13 +1430,13 @@ sec("overnight-auth-share-deep");
   eq(AT.isValidPassword("line1\nline2"), true, "password with newline ok");
   eq(AT.isValidPassword("pässwörd-ü"), true, "password unicode letters ok");
   // email length boundary: exactly 254 valid, 255 invalid
-  const email254 = "a".repeat(242) + "@example.com"; // 242+12=254
+  const email254 = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(61); // strict-valid 254
   eq(email254.length, 254, "email254 fixture length");
   eq(AT.isValidEmail(email254), true, "email 254 chars valid");
   eq(AT.isValidEmail("a" + email254), false, "email 255 chars invalid");
   eq(AT.isValidEmail("user+newsletter@news.example.co.uk"), true, "email plus tag multi-part domain");
   eq(AT.isValidEmail("user@exam ple.com"), false, "email space in domain invalid");
-  eq(AT.isValidEmail("user@example..com"), true, "email double dot domain passes pattern (documented permissive)");
+  eq(AT.isValidEmail("user@example..com"), false, "email double dot domain rejected (strict)");
   // recovery code normalization variants
   eq(AT.normalizeRecoveryCode("abcd-efgh-jkmn-pqrs"), "ABCDEFGHJKMNPQRS", "recovery normalize lowercase+hyphens");
   eq(AT.normalizeRecoveryCode("ABCD EFGH JKMN PQRS"), "ABCDEFGHJKMNPQRS", "recovery normalize spaces");
@@ -1682,7 +1690,7 @@ sec("overnight2-backend-multiuser");
     }
 
     // Boundary sizes: 254-char email, 200-char password, emoji name truncation.
-    const email254 = `${"a".repeat(242)}@example.com`;
+    const email254 = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
     eq(email254.length, 254, "boundary email fixture is 254 chars");
     eq(AT.isValidEmail(email254), true, "254-char email valid");
     eq(AT.isValidEmail(`${"a".repeat(243)}@example.com`), false, "255-char email invalid");

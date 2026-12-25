@@ -1,4 +1,4 @@
-# PayClear customer access — accounts, demo, personal links, share access and offline copies
+# ADHD planner customer access — accounts, demo, personal links, share access and offline copies
 
 This note is for the seller. It explains, honestly, what each customer gets
 and what the limits are, so the Etsy listing can promise exactly what the
@@ -63,18 +63,18 @@ work; before that, the gate offers continue-without-account.
    3–64 characters), e.g. `?space=buyer-1042-x7k2`. Make ids hard to guess:
    the link is the key to that space on that device.
 
-3. **Offline copy** — `payclear-offline.zip`
-   Contains `PayClear.html` (the whole app in one file) and
+3. **Offline copy** — `adhd-planner-offline.zip`
+   Contains `ADHD-planner.html` (the whole app in one file) and
    `START-HERE.txt`. The buyer unzips and double-clicks the file. No
    server, no install, no internet. The same file is also in the repo at
-   `offline/PayClear.html` for direct download, and can be regenerated any
+   `offline/ADHD-planner.html` for direct download, and can be regenerated any
    time with `node tools/build-offline.mjs`.
 
 
 ## Share access (give any person access to a budget)
 
 Any user can give any other person — partner, family, friend — access to
-see and analyse their budget, **without sharing bank details** (PayClear
+see and analyse their budget, **without sharing bank details** (ADHD planner
 has no bank connection, so there are no bank details to share).
 **More > Share access & backup > Share access.** Two link types:
 
@@ -93,7 +93,7 @@ How it works, honestly:
 
 - The recipient opens either link and chooses **View it** — the snapshot
   loads into its own separate space on their device, so their own numbers
-  are never overwritten — or **Copy into my PayClear** (with a warning
+  are never overwritten — or **Copy into my ADHD planner** (with a warning
   that it replaces that space), or **Dismiss**. A damaged or truncated
   link shows a kind error and changes nothing (a checksum catches it).
 - In the shared space they can browse every page. Edits there stay on
@@ -132,7 +132,7 @@ short links work immediately; no code change needed.
 
 There is **no shared database of customer entries**. The database
 holds only account credentials (email + hashed password) and sessions.
-PayClear stores entries in the customer's own browser (IndexedDB,
+ADHD planner stores entries in the customer's own browser (IndexedDB,
 with a localStorage fallback) on their own device, in a per-account
 space. Budget data is never uploaded — the single exception is a
 short share link a customer creates on purpose, which stores that one
@@ -170,7 +170,7 @@ the first customer's browser.
    (A personal link, More > Your personal link, still works as an
    extra separate space on a shared computer; never reuse one buyer's
    space id for another.)
-2. Also send the offline zip (`payclear-offline.zip`) as the digital
+2. Also send the offline zip (`adhd-planner-offline.zip`) as the digital
    download, for anyone who prefers no internet at all — it has no
    login and just opens.
 3. Remind them once: write the recovery code down (no reset email yet), and

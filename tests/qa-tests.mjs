@@ -985,6 +985,14 @@ for (const [email, want] of [
 ]) eq(C.isValidEmail(email), want, `isValidEmail ${String(email)}`);
 eq(C.normalizeEmail("  Alex@Example.COM "), "alex@example.com", "normalizeEmail");
 eq(C.normalizeEmail(null), "", "normalizeEmail null");
+for (const bad of [".a@b.co","a..b@b.co","a@-b.co","a@b.c0","a@b_co.com",`${"a".repeat(65)}@b.co`])
+  eq(C.isValidEmail(bad), false, `strict invalid ${bad.slice(0,24)}`);
+eq(C.emailTypoSuggestion("x@hotmial.com"), "x@hotmail.com", "typo hotmail");
+eq(C.emailTypoSuggestion("x@outlok.com"), "x@outlook.com", "typo outlook");
+eq(C.emailTypoSuggestion("x@yaho.com"), "x@yahoo.com", "typo yahoo");
+eq(C.validateEmail("x@yopmail.com", { blockDisposable: true }).ok, false, "disposable blocked register");
+eq(C.validateEmail("x@yopmail.com").ok, true, "disposable format-valid login");
+
 for (const [pw, want] of [["1234567",false],["12345678",true],["x".repeat(200),true],["x".repeat(201),false],["",false],[null,false],[12345678,false]])
   eq(C.isValidPassword(pw), want, `isValidPassword len=${typeof pw === "string" ? pw.length : typeof pw}`);
 {
@@ -1420,7 +1428,7 @@ sec("static-wiring");
 const root = new URL("..", import.meta.url).pathname;
 const read = (f) => readFileSync(root + f, "utf8");
 const appJs = read("app.js"), indexHtml = read("index.html"), styles = read("styles.css");
-const swJs = read("sw.js"), offlineHtml = read("offline/PayClear.html");
+const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
 {
   // Every data-action used in markup has a handler branch.
   const used = new Set([...(appJs + indexHtml).matchAll(/data-action="([a-z][a-z0-9-]*)"/g)].map(m => m[1]));
@@ -1482,7 +1490,8 @@ const swJs = read("sw.js"), offlineHtml = read("offline/PayClear.html");
   ok(appJs.includes('data-action="color-theme"'), "theme swatch action wired");
   // Auth/share/demo wiring present.
   for (const needle of ["/api/auth", "/api/share", "recoveryCode", "Forgot password", "Create short link",
-    "Create private long link", "Open preview", "DEMO_CHANGE_LIMIT", "Continue without account"])
+    "Create private long link", "Open preview", "DEMO_CHANGE_LIMIT", "Continue without account",
+    "auth-email-hint", "aria-invalid", "Did you mean", "disposable_email", "ADHD planner"])
     ok(appJs.includes(needle), `app wiring contains "${needle}"`);
 }
 {
@@ -1495,7 +1504,8 @@ const swJs = read("sw.js"), offlineHtml = read("offline/PayClear.html");
   ok(/payclear-v\d+/.test(swJs), "SW cache versioned");
   // Manifest valid + icons exist.
   const manifest = JSON.parse(read("manifest.webmanifest"));
-  eq(manifest.name, "PayClear", "manifest name");
+  eq(manifest.name, "ADHD planner", "manifest name");
+  eq(manifest.short_name, "ADHD planner", "manifest short_name");
   eq(manifest.display, "standalone", "manifest standalone");
   for (const icon of manifest.icons) ok(existsSync(root + icon.src), `manifest icon exists ${icon.src}`);
   ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length === 3, "manifest shortcuts");
@@ -1514,7 +1524,7 @@ const swJs = read("sw.js"), offlineHtml = read("offline/PayClear.html");
   ok(!/<script[^>]+src="http/.test(offlineHtml), "offline copy no external scripts");
   ok(!/<link[^>]+href="http/.test(offlineHtml), "offline copy no external stylesheets");
   ok(offlineHtml.length > 200000, "offline copy is the full app");
-  ok(existsSync(root + "dist-offline/payclear-offline.zip"), "offline zip exists");
+  ok(existsSync(root + "dist-offline/adhd-planner-offline.zip"), "offline zip exists");
   ok(existsSync(root + "docs/CUSTOMER-ACCESS.md"), "customer access doc exists");
   ok(existsSync(root + "docs/START-HERE.txt"), "start-here doc exists");
 }

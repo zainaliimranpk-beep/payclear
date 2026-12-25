@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, friendlyDateLabel, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  accountSpaceId, authGateDecision, decodeShare, isDemoShareOrigin, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, decodeShare, emailTypoSuggestion, isDemoShareOrigin, isDisposableEmail, validateEmail, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
   signedTxMinor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -103,7 +103,7 @@ check("backup serialize/restore round-trip", () => {
   assert.equal(computeSafe(restored).safeMinor, computeSafe(s).safeMinor);
 });
 
-check("backup restore rejects a non-PayClear file", () => {
+check("backup restore rejects a non-ADHD-planner file", () => {
   assert.throws(() => parseBackup('{"hello":1}'));
 });
 
@@ -750,6 +750,21 @@ check("auth: email/password validation and gate decision", () => {
   assert.equal(isValidEmail("Alex@Example.com"), true);
   assert.equal(isValidEmail("not-an-email"), false);
   assert.equal(isValidEmail("a@b"), false);
+  // Strict format: dots, labels, TLD, length, spaces.
+  for (const bad of [".a@b.co","a.@b.co","a..b@b.co","a@-b.co","a@b-.co","a@b..co","a@b.c0","a@b.1c",
+    "a b@b.co","a@b_co.com",`${"a".repeat(65)}@b.co`,`a@${"b".repeat(64)}.co`,"a@[127.0.0.1]"])
+    assert.equal(isValidEmail(bad), false, bad);
+  for (const good of ["first.last+tag@sub.domain.co.uk","a_b-c@e-f.example","u@xn--nxasmq6b.example"])
+    assert.equal(isValidEmail(good), true, good);
+  // Typo suggestion is a hint only; the address itself stays valid/unchanged.
+  assert.equal(emailTypoSuggestion("Alex@Gmial.com"), "alex@gmail.com");
+  assert.equal(emailTypoSuggestion("alex@gmail.com"), null);
+  assert.equal(validateEmail("alex@gmial.com").ok, true);
+  // Disposable blocked only when asked (register), not format-invalid.
+  assert.equal(isDisposableEmail("x@sub.mailinator.com"), true);
+  assert.equal(isValidEmail("x@mailinator.com"), true);
+  assert.equal(validateEmail("x@mailinator.com", { blockDisposable: true }).reason, "disposable");
+  assert.equal(validateEmail("x@mailinator.com").ok, true);
   assert.equal(isValidPassword("1234567"), false);
   assert.equal(isValidPassword("12345678"), true);
   // Offline file copy: no login scene. Demo/share: open. Online app: check.
