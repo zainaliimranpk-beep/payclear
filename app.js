@@ -2869,23 +2869,7 @@ const AUTH_ERRORS = {
   too_many_attempts: "Too many tries just now. Wait a few minutes, then try again.",
   storage_not_configured: "Accounts are not set up on this site yet.",
   storage_unavailable: "The login service could not be reached just now.",
-  email_not_configured: "Account creation by email code is not available yet. You can continue without an account on this device, or try the demo below.",
-  email_send_failed: "We could not send the code email, so no account was created. This usually means the site's sending address is not verified yet, or the email service is still in testing mode and can only send to the site owner's own email. Please tell the site owner, or continue without an account on this device below — your numbers still stay private here.",
-  invalid_otp: "That code does not match. Check the email and try again.",
-  otp_expired: "That code has expired. Ask for a new code below.",
-  otp_too_many_attempts: "Too many wrong codes, so that code no longer works. Ask for a new code below.",
-  otp_resend_too_soon: "A code was just sent. Wait a minute before asking for another.",
-  otp_too_many_sends: "Too many codes asked for this email just now. Wait a while, then try again.",
 };
-// Plain-words message for a failed code email, with the email
-// service's status code when the server sent one (helps the owner
-// tell an unverified sender domain / testing-mode block from a
-// temporary outage). Never includes the code or any key.
-function emailSendFailedMessage(body = {}) {
-  const status = body && typeof body.resendStatus === "number" ? body.resendStatus : null;
-  return AUTH_ERRORS.email_send_failed
-    + (status ? ` (Email service error ${status}.)` : "");
-}
 function showAuthGate({ note = "", allowFallback = false } = {}) {
   return new Promise((resolve) => {
     let mode = "login";
@@ -2896,7 +2880,6 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     // confirmReady is armed on the next tick so a duplicate submit
     // in the same gesture cannot slip through as "confirmation".
     let typoGateState = { pausedEmail: "", confirmReady: false };
-    let pendingRegister = null; // { email, password, name } awaiting email code
     const overlay = document.createElement("div");
     overlay.className = "auth-gate";
     overlay.setAttribute("role", "dialog");
@@ -2936,74 +2919,6 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
       overlay.querySelector("#auth-recovery-copy")?.focus();
     };
 
-    // Email one-time code screen: account exists only after this passes.
-    const drawOtp = (error = "", notice = "") => {
-      const email = pendingRegister ? pendingRegister.email : savedEmail;
-      overlay.innerHTML = `
-      <section class="card auth-card">
-        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
-        <h1 id="auth-title">Check your email</h1>
-        <p class="muted">If <strong>${esc(email)}</strong> can be registered, a 6-digit
-        code is on its way. Type it here to finish creating your account.
-        The code works for 10 minutes.</p>
-        ${notice ? `<p class="hint"><strong>${esc(notice)}</strong></p>` : ""}
-        ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
-        <form id="auth-otp-form" novalidate>
-          <label class="field" for="auth-otp-code">Email code</label>
-          <input id="auth-otp-code" name="code" type="text" inputmode="numeric"
-            autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required
-            placeholder="123456" aria-describedby="auth-otp-hint">
-          <p class="hint" id="auth-otp-hint">No email yet? Check spam, then ask for a new code.</p>
-          <p><button class="btn btn-big" type="submit">Verify code and create account</button></p>
-        </form>
-        <button type="button" class="btn btn-ghost btn-block" id="auth-otp-resend">Send a new code</button>
-        <button type="button" class="btn btn-ghost btn-block" id="auth-otp-back">Back to sign up</button>
-        <button type="button" class="btn btn-soft btn-block" id="auth-otp-fallback">Continue without account on this device</button>
-        <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
-      </section>`;
-      overlay.querySelector("#auth-otp-fallback").addEventListener("click", () => {
-        overlay.remove(); resolve(null);
-      });
-      overlay.querySelector("#auth-otp-back").addEventListener("click", () => {
-        mode = "register";
-        // This address already passed the typo pause to get here.
-        if (pendingRegister) typoGateState = { pausedEmail: pendingRegister.email, confirmReady: true };
-        draw();
-      });
-      overlay.querySelector("#auth-otp-resend").addEventListener("click", async (ev) => {
-        if (!pendingRegister) return draw();
-        ev.target.disabled = true;
-        try {
-          const res = await fetch("/api/auth", { method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "register", ...pendingRegister }) });
-          const body = await res.json().catch(() => ({}));
-          if (res.ok && body.otpRequired) return drawOtp("", "A new code is on its way.");
-          if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
-            return drawOtp(`A code was just sent. Wait ${body.retryAfterSeconds} seconds before asking for another.`);
-          if (body.error === "email_send_failed") return drawOtp(emailSendFailedMessage(body));
-          return drawOtp(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
-        } catch { return drawOtp(AUTH_ERRORS.storage_unavailable); }
-      });
-      overlay.querySelector("#auth-otp-form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const code = String(new FormData(e.target).get("code") || "").replace(/\s/g, "");
-        if (!/^\d{6}$/.test(code)) return drawOtp("Type the 6-digit code from the email.");
-        const btn = e.target.querySelector("button[type=submit]");
-        btn.disabled = true; btn.textContent = "Checking code…";
-        try {
-          const res = await fetch("/api/auth", { method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "register-verify", email, code }) });
-          const body = await res.json().catch(() => ({}));
-          if (res.ok && body.user && body.recoveryCode) { pendingRegister = null; drawRecovery(body.recoveryCode, body.user); return; }
-          if (body.error === "invalid_otp" && body.attemptsLeft !== undefined)
-            return drawOtp(`${AUTH_ERRORS.invalid_otp} ${body.attemptsLeft} ${body.attemptsLeft === 1 ? "try" : "tries"} left.`);
-          return drawOtp(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
-        } catch { return drawOtp(AUTH_ERRORS.storage_unavailable); }
-      });
-      overlay.querySelector("#auth-otp-code")?.focus();
-    };
     const draw = (error = "", emailError = "") => {
       overlay.innerHTML = `
       <section class="card auth-card">
@@ -3108,7 +3023,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
           ? AUTH_ERRORS.disposable_email : AUTH_ERRORS.invalid_email);
         // Pause on the first submit of a likely typo — even if the
         // hint was already showing while typing — so no account is
-        // created and no code email is sent yet. The user taps the
+        // created yet. The user taps the
         // suggestion to use the corrected address, or submits again
         // (button relabelled) to keep the address as typed.
         const typo = emailTypoGate(email, typoGateState);
@@ -3132,7 +3047,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);
         const btn = e.target.querySelector("button[type=submit]");
         btn.disabled = true;
-        btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Sending your code…";
+        btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Creating your account…";
         try {
           const res = await fetch("/api/auth", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -3142,25 +3057,13 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
                   name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
           });
           const body = await res.json().catch(() => ({}));
-          if (res.ok && body.otpRequired) {
-            pendingRegister = { email, password, name: savedName };
-            drawOtp(); return;
-          }
           if (res.ok && body.user && body.recoveryCode) { drawRecovery(body.recoveryCode, body.user); return; }
           if (res.ok && body.user) { overlay.remove(); resolve(body.user); return; }
           if (res.status === 501 || res.status === 502) {
-            note = body.error === "email_not_configured"
-              ? "Account creation by email code is not available yet, so you can continue without an account on this device."
-              : body.error === "email_send_failed"
-                ? "The code email could not be sent, so you can continue without an account on this device."
-                : "The login service could not be reached just now, so you can continue without an account on this device.";
+            note = "The login service could not be reached just now, so you can continue without an account on this device.";
             allowFallback = true;
           }
-          if (body.error === "otp_resend_too_soon" && body.retryAfterSeconds)
-            draw(`A code was just sent. Wait ${body.retryAfterSeconds} seconds, then try again.`);
-          else if (body.error === "email_send_failed")
-            draw(emailSendFailedMessage(body));
-          else if (body.error === "invalid_email" || body.error === "disposable_email")
+          if (body.error === "invalid_email" || body.error === "disposable_email")
             draw("", AUTH_ERRORS[body.error]);
           else draw(AUTH_ERRORS[body.error] || "Something went wrong. Please try again.");
         } catch {

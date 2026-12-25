@@ -52,22 +52,14 @@ function installFakeKV() {
   process.env.KV_REST_API_URL = "https://kv.example/";
   process.env.KV_REST_API_TOKEN = "test-token";
   delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
-  const kv = { store, ttls, commands, emails: [], mode: "ok", failAfter: Infinity, calls: 0,
+  const kv = { store, ttls, commands, mode: "ok", failAfter: Infinity, calls: 0,
     restore() {
       globalThis.fetch = realFetch;
-      for (const k of ["KV_REST_API_URL","KV_REST_API_TOKEN","UPSTASH_REDIS_REST_URL","UPSTASH_REDIS_REST_TOKEN","RESEND_API_KEY","OTP_FROM_EMAIL","OTP_REQUIRED"]) {
+      for (const k of ["KV_REST_API_URL","KV_REST_API_TOKEN","UPSTASH_REDIS_REST_URL","UPSTASH_REDIS_REST_TOKEN"]) {
         if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k];
       }
     } };
-  delete process.env.RESEND_API_KEY; delete process.env.OTP_FROM_EMAIL; delete process.env.OTP_REQUIRED;
   globalThis.fetch = async (url, opts) => {
-    if (String(url).includes("api.resend.com")) {
-      if (kv.mode === "emailfail") return { ok: false, status: 403, json: async () => ({
-        statusCode: 403, name: "validation_error",
-        message: "You can only send testing emails to your own email address (owner@example.com). To send emails to other recipients, please verify a domain at resend.com/domains." }) };
-      kv.emails.push({ url, opts, body: JSON.parse(opts.body) });
-      return { ok: true, status: 200, json: async () => ({ id: "fake-email" }) };
-    }
     kv.calls++;
     if (kv.calls > kv.failAfter) throw new Error("network down");
     if (kv.mode === "network") throw new Error("network down");
@@ -3142,193 +3134,41 @@ sec("overnight5-journey-60mo");
 }
 
 
-/* ============ Email one-time code registration ============ */
-sec("email-otp-register");
+/* ============ Direct registration (no email code) ============ */
+sec("direct-register");
 {
-  // Config matrix (pure).
-  eq(AT.emailOtpConfig({}).configured, false, "otp unconfigured by default");
-  eq(AT.emailOtpConfig({}).required, false, "otp not required by default (direct register)");
-  eq(AT.emailOtpConfig({ RESEND_API_KEY: "k" }).required, true, "otp required once Resend configured");
-  eq(AT.emailOtpConfig({ OTP_REQUIRED: "1" }).required, true, "otp flag requires");
-  eq(AT.emailOtpConfig({ OTP_REQUIRED: "1" }).configured, false, "otp flag alone not configured");
-  eq(AT.emailOtpConfig({ RESEND_API_KEY: "k" }).from.includes("onboarding@resend.dev"), true, "otp from fallback");
-  eq(AT.emailOtpConfig({ RESEND_API_KEY: "k", OTP_FROM_EMAIL: "ADHD planner <hi@example.com>" }).from,
-    "ADHD planner <hi@example.com>", "otp from env wins");
-  // Code helpers.
-  ok(/^\d{6}$/.test(AT.generateOtpCode()), "otp code is 6 digits");
-  const hc = AT.hashOtpCode("123456");
-  eq(AT.verifyOtpCode("123456", hc.salt, hc.hash), true, "otp verify correct");
-  eq(AT.verifyOtpCode("123457", hc.salt, hc.hash), false, "otp verify wrong");
-  eq(AT.verifyOtpCode("12345", hc.salt, hc.hash), false, "otp verify short");
-  ok(!JSON.stringify(hc).includes("123456"), "otp stored hash hides code");
-  const content = AT.otpEmailContent("123456");
-  ok(content.subject.includes("123456") && content.text.includes("10 minutes")
-    && content.html.includes("123456") && content.text.includes("ADHD planner"), "otp email content branded with expiry");
-  // Typo-hint logic (live bugs: hint hid behind stale error; then
-  // hint showed on input but first submit still created account).
-  eq(C.emailTypoHint("test2@gmial.com").suggestion, "test2@gmail.com", "typo hint suggestion gmial");
-  eq(C.emailTypoHint("test2@gmial.com").show, true, "typo hint shows");
-  eq(C.emailTypoHint("test2@gmail.com").show, false, "no typo hint for gmail");
-  eq(C.emailTypoHint("test2@@gmial.com").show, false, "no typo hint for invalid address");
-  // Regression simulation: hint shown while typing must NOT confirm.
-  {
-    let gateState = { pausedEmail: "", confirmReady: false };
-    // Typing: hint appears (input + blur), state untouched.
-    eq(C.emailTypoHint("test2@gmial.com").show, true, "regression: hint shown on input");
-    eq(gateState.pausedEmail, "", "regression: showing hint does not pause/confirm");
-    eq(gateState.confirmReady, false, "regression: showing hint does not arm confirm");
-    // First Create-account submit: pauses, no account/code yet.
-    let gate = C.emailTypoGate("test2@gmial.com", gateState);
-    eq(gate.blockSubmit, true, "regression: first submit after hint pauses");
-    eq(gate.suggestion, "test2@gmail.com", "regression: pause offers suggestion");
-    gateState = gate.state;
-    // Duplicate submit in same gesture (confirm not yet armed): pauses.
-    gate = C.emailTypoGate("test2@gmial.com", gateState);
-    eq(gate.blockSubmit, true, "regression: duplicate submit same gesture pauses");
-    gateState = gate.state;
-    // Caller arms confirmReady on next tick; deliberate resubmit keeps as typed.
-    gateState = { ...gateState, confirmReady: true };
-    gate = C.emailTypoGate("test2@gmial.com", gateState);
-    eq(gate.blockSubmit, false, "regression: second deliberate submit keeps typo address");
-    // Tapping suggestion instead: corrected address never pauses.
-    gate = C.emailTypoGate("test2@gmail.com", { pausedEmail: "", confirmReady: false });
-    eq(gate.blockSubmit, false, "typo: corrected suggestion submits freely");
-    eq(gate.state.pausedEmail, "", "typo: corrected suggestion clears gate state");
-    // Editing to a different typo after pausing pauses again.
-    gate = C.emailTypoGate("test2@hotmial.com", { pausedEmail: "test2@gmial.com", confirmReady: true });
-    eq(gate.blockSubmit, true, "typo: different typo address pauses again");
-    eq(gate.suggestion, "test2@hotmail.com", "typo: different typo suggestion");
-    // Case/space-insensitive pause matching.
-    gate = C.emailTypoGate(" Test2@Gmial.com ", { pausedEmail: "test2@gmial.com", confirmReady: true });
-    eq(gate.blockSubmit, false, "typo: confirmed pause matches normalised address");
-    // Normal address with stale gate state clears it.
-    gate = C.emailTypoGate("someone@example.com", { pausedEmail: "test2@gmial.com", confirmReady: true });
-    eq(gate.blockSubmit, false, "typo: normal address never pauses");
-    eq(gate.state.confirmReady, false, "typo: normal address clears gate state");
-  }
-
   const kv = installFakeKV();
   try {
-    const codeFromEmail = (i = kv.emails.length - 1) =>
-      (kv.emails[i].body.text.match(/\b(\d{6})\b/) || [])[1];
-    // Not configured + not required: direct registration still works.
-    let res = await call(authHandler, post({ action: "register", email: "direct@example.com", password: "Password123" }));
-    eq(res.statusCode, 201, "otp off: direct register 201");
-    eq(kv.emails.length, 0, "otp off: no email sent");
-    // Required but not configured: honest 501, nothing created.
-    process.env.OTP_REQUIRED = "1";
-    res = await call(authHandler, post({ action: "register", email: "blocked@example.com", password: "Password123" }));
-    eq(res.statusCode, 501, "otp required unconfigured 501");
-    eq(res.body.error, "email_not_configured", "otp required unconfigured error");
-    eq(kv.store.has(AT.userKey("blocked@example.com")), false, "otp required unconfigured creates nothing");
-    delete process.env.OTP_REQUIRED;
-    // Configured: register sends code, creates nothing yet.
+    // Even with old email-service env vars present, register is direct:
+    // no code is sent and the account exists immediately.
     process.env.RESEND_API_KEY = "re_test_key";
-    res = await call(authHandler, post({ action: "register", email: "Otp@Example.com", password: "Password123", name: "Otp" }));
-    eq(res.statusCode, 200, "otp register start 200");
-    eq(res.body.otpRequired, true, "otp register start otpRequired");
-    eq(res.body.user, undefined, "otp start returns no user");
-    eq(kv.store.has(AT.userKey("otp@example.com")), false, "otp start creates no account yet");
-    eq(kv.emails.length, 1, "otp code email sent once");
-    eq(kv.emails[0].body.to, ["otp@example.com"], "otp email recipient normalised");
-    ok(kv.emails[0].opts.headers.Authorization.startsWith("Bearer "), "otp email bearer auth");
-    const code = codeFromEmail();
-    ok(/^\d{6}$/.test(code), "otp emailed code shape");
-    const pending = JSON.parse(kv.store.get(AT.otpPendingKey("otp@example.com")));
-    ok(!JSON.stringify(pending).includes(code), "pending record hides plain code");
-    ok(!JSON.stringify(pending).includes("Password123"), "pending record hides plain password");
-    eq(kv.ttls.get(AT.otpPendingKey("otp@example.com")), 600, "pending code TTL 10 minutes");
-    // Login before verify fails (account does not exist).
-    res = await call(authHandler, post({ action: "login", email: "otp@example.com", password: "Password123" }));
-    eq(res.statusCode, 401, "login before otp verify fails");
-    // Resend inside cooldown.
-    res = await call(authHandler, post({ action: "register", email: "otp@example.com", password: "Password123" }));
-    eq(res.statusCode, 429, "otp resend cooldown 429");
-    eq(res.body.error, "otp_resend_too_soon", "otp resend cooldown error");
-    ok(res.body.retryAfterSeconds >= 1 && res.body.retryAfterSeconds <= 60, "otp retry-after sane");
-    eq(kv.emails.length, 1, "otp cooldown sends no second email");
-    // Wrong codes count down, correct code then creates exactly once.
-    const wrong = code === "000000" ? "000001" : "000000";
-    res = await call(authHandler, post({ action: "register-verify", email: "otp@example.com", code: wrong }));
-    eq(res.statusCode, 401, "otp wrong code 401");
-    eq(res.body.attemptsLeft, 4, "otp attempts left after one wrong");
-    res = await call(authHandler, post({ action: "register-verify", email: "otp@example.com", code }));
-    eq(res.statusCode, 201, "otp correct code creates account");
-    eq(res.body.user.email, "otp@example.com", "otp created user email");
-    ok(res.body.recoveryCode, "otp created recovery code shown");
-    ok((res.headers["Set-Cookie"] || "").includes("HttpOnly"), "otp verify starts session");
-    eq(kv.store.has(AT.otpPendingKey("otp@example.com")), false, "otp pending deleted after use");
-    // Replay fails.
-    res = await call(authHandler, post({ action: "register-verify", email: "otp@example.com", code }));
-    eq(res.statusCode, 400, "otp replay rejected");
-    eq(res.body.error, "otp_expired", "otp replay generic expired");
-    // Login now works with the password chosen at start.
-    res = await call(authHandler, post({ action: "login", email: "otp@example.com", password: "Password123" }));
-    eq(res.statusCode, 200, "login after otp verify works");
-    // Duplicate email: generic otpRequired, no email, no leak.
-    const before = kv.emails.length;
-    res = await call(authHandler, post({ action: "register", email: "otp@example.com", password: "OtherPass123" }));
-    eq(res.statusCode, 200, "otp duplicate generic 200");
-    eq(res.body.otpRequired, true, "otp duplicate generic otpRequired");
-    eq(kv.emails.length, before, "otp duplicate sends no email");
-    // Attempts exhausted: 5 wrong kills the code.
-    res = await call(authHandler, post({ action: "register", email: "tries@example.com", password: "Password123" }));
-    const triesCode = codeFromEmail();
-    const triesWrong = triesCode === "000000" ? "000001" : "000000";
-    for (let i = 0; i < 4; i++)
-      res = await call(authHandler, post({ action: "register-verify", email: "tries@example.com", code: triesWrong }));
-    eq(res.body.attemptsLeft, 1, "otp one attempt left after four wrong");
-    res = await call(authHandler, post({ action: "register-verify", email: "tries@example.com", code: triesWrong }));
-    eq(res.statusCode, 429, "otp fifth wrong kills code");
-    res = await call(authHandler, post({ action: "register-verify", email: "tries@example.com", code: triesCode }));
-    eq(res.statusCode, 400, "otp correct code dead after attempts exhausted");
-    eq(kv.store.has(AT.userKey("tries@example.com")), false, "otp attempts exhausted creates nothing");
-    // Expired pending.
-    res = await call(authHandler, post({ action: "register", email: "old@example.com", password: "Password123" }));
-    const oldCode = codeFromEmail();
-    const oldPending = JSON.parse(kv.store.get(AT.otpPendingKey("old@example.com")));
-    oldPending.expiresAt = Date.now() - 1000; oldPending.lastSentAt = Date.now() - 120000;
-    kv.store.set(AT.otpPendingKey("old@example.com"), JSON.stringify(oldPending));
-    res = await call(authHandler, post({ action: "register-verify", email: "old@example.com", code: oldCode }));
-    eq(res.statusCode, 400, "otp expired code rejected");
-    eq(res.body.error, "otp_expired", "otp expired error");
-    // Resend after cooldown issues a fresh code that works.
-    res = await call(authHandler, post({ action: "register", email: "old@example.com", password: "Password123" }));
-    eq(res.statusCode, 200, "otp resend after cooldown ok");
-    res = await call(authHandler, post({ action: "register-verify", email: "old@example.com", code: codeFromEmail() }));
-    eq(res.statusCode, 201, "otp resent code creates account");
-    // Send failure: 502 + provider detail, cause logged (domain only,
-    // never key/code/full address), no pending, no account.
-    kv.mode = "emailfail";
-    const logged = []; const realConsoleError = console.error;
-    console.error = (...args) => logged.push(args);
-    try {
-      res = await call(authHandler, post({ action: "register", email: "fail@example.com", password: "Password123" }));
-    } finally { console.error = realConsoleError; }
-    eq(res.statusCode, 502, "otp send failure 502");
-    eq(res.body.error, "email_send_failed", "otp send failure error");
-    eq(res.body.resendStatus, 403, "otp send failure carries Resend status");
-    eq(res.body.resendError, "validation_error", "otp send failure carries Resend error name");
-    eq(logged.length, 1, "otp send failure logged once for Vercel logs");
-    const logText = JSON.stringify(logged);
-    ok(logText.includes("403") && logText.includes("validation_error"), "otp log has status + error name");
-    ok(logText.includes("verify a domain"), "otp log has provider message");
-    ok(logText.includes("example.com"), "otp log has recipient domain");
-    ok(!logText.includes("fail@example.com") && !logText.includes("owner@example.com"),
-      "otp log masks full email addresses");
-    ok(!logText.includes("re_test_key"), "otp log never contains API key");
-    ok(!/\\b\\d{6}\\b/.test(logText), "otp log never contains the code");
-    eq(kv.store.has(AT.otpPendingKey("fail@example.com")), false, "otp send failure clears pending");
-    eq(kv.store.has(AT.userKey("fail@example.com")), false, "otp send failure creates nothing");
-    kv.mode = "ok";
-    // Validation still applies before any email.
-    const mailBefore = kv.emails.length;
+    process.env.OTP_REQUIRED = "1";
+    let res = await call(authHandler, post({ action: "register", email: "Direct@Example.com", password: "Password123", name: "Direct" }));
+    eq(res.statusCode, 201, "direct register 201");
+    eq(res.body.user.email, "direct@example.com", "direct register user email normalised");
+    eq(res.body.otpRequired, undefined, "direct register needs no email code");
+    ok(res.body.recoveryCode, "direct register recovery code shown");
+    ok((res.headers["Set-Cookie"] || "").includes("HttpOnly"), "direct register starts session");
+    eq(kv.store.has(AT.userKey("direct@example.com")), true, "direct register account stored at once");
+    res = await call(authHandler, post({ action: "login", email: "direct@example.com", password: "Password123" }));
+    eq(res.statusCode, 200, "login straight after direct register works");
+    res = await call(authHandler, post({ action: "register", email: "direct@example.com", password: "OtherPass123" }));
+    eq(res.statusCode, 409, "direct register duplicate 409");
+    eq(res.body.error, "account_exists", "direct register duplicate error");
+    // The old verify action is gone.
+    res = await call(authHandler, post({ action: "register-verify", email: "direct@example.com", code: "123456" }));
+    eq(res.statusCode, 400, "register-verify removed");
+    eq(res.body.error, "invalid_action", "register-verify invalid action");
+    // Kept: strict format + disposable block at register.
     res = await call(authHandler, post({ action: "register", email: "x@mailinator.com", password: "Password123" }));
-    eq(res.body.error, "disposable_email", "otp disposable blocked before send");
+    eq(res.body.error, "disposable_email", "disposable still blocked at register");
     res = await call(authHandler, post({ action: "register", email: "bad", password: "Password123" }));
-    eq(res.body.error, "invalid_email", "otp invalid blocked before send");
-    eq(kv.emails.length, mailBefore, "otp validation sends nothing");
-  } finally { kv.restore(); }
+    eq(res.body.error, "invalid_email", "invalid email still blocked at register");
+    eq(kv.store.has(AT.userKey("x@mailinator.com")), false, "disposable creates nothing");
+  } finally {
+    delete process.env.RESEND_API_KEY; delete process.env.OTP_REQUIRED;
+    kv.restore();
+  }
 }
 
 /* ---------- summary ---------- */

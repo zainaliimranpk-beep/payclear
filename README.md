@@ -144,16 +144,10 @@ code means the account cannot be recovered, and the app says so.
 Setup is the same KV
 store as short links below; no extra step once that is connected.
 
-Sign-up email code: when `RESEND_API_KEY` is set in Vercel, creating
-an account emails a 6-digit one-time code (hashed in KV, 10-minute
-expiry, 5 tries, 60-second resend cooldown) and the account is only
-created when the code is entered (`register` -> `register-verify` in
-`api/auth.js`). `OTP_FROM_EMAIL` sets the sender (fallback
-`onboarding@resend.dev`, test-only until a domain is verified in
-Resend); `OTP_REQUIRED=1` makes a missing key fail honestly with
-`501 email_not_configured` instead of direct sign-up. With neither
-set, registration works directly as before. Full owner steps:
-`docs/CUSTOMER-ACCESS.md`.
+Sign-up is direct (name/email/password -> account + recovery code);
+no email verification code is sent and no email service is needed.
+Strict email format is checked, likely spelling typos are flagged
+before submitting, and disposable/temporary domains are refused.
 
 ## Personal links (per-customer isolation)
 

@@ -1177,8 +1177,8 @@ export function sharedBackUrl(baseUrl, fromDemo) {
 export function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
-// Strict email validation (format only — proving the mailbox is really
-// the user's is the emailed one-time code at sign-up, api/auth.js).
+// Strict email validation (format only — this cannot prove a mailbox
+// exists; no verification email is sent, recovery code is the way back).
 // Shared rules, mirrored in api/auth.js where the server is authority.
 const EMAIL_LOCAL_CHARS = /^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/;
 const EMAIL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -1251,8 +1251,8 @@ export function emailTypoHint(email) {
   return { suggestion, show: Boolean(suggestion) };
 }
 // Submit gate for a likely typo. State: { pausedEmail, confirmReady }.
-// First submit of a typo address pauses on the form (no account, no
-// code email) and records pausedEmail with confirmReady=false; the
+// First submit of a typo address pauses on the form (no account
+// created yet) and records pausedEmail with confirmReady=false; the
 // caller arms confirmReady only after that submit has finished
 // (next tick), so a duplicate/double submit in the same gesture
 // still pauses. A later, separate submit of the same address is the

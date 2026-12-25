@@ -1126,16 +1126,11 @@ function fakeRes() {
     end(text) { this.body = JSON.parse(text); } };
 }
 function installFakeKV() {
-  const store = new Map(); const commands = []; const kv = { emails: [] };
+  const store = new Map(); const commands = [];
   process.env.KV_REST_API_URL = "https://kv.example";
   process.env.KV_REST_API_TOKEN = "qa-test-token";
   const realFetch = globalThis.fetch;
-  delete process.env.RESEND_API_KEY; delete process.env.OTP_FROM_EMAIL; delete process.env.OTP_REQUIRED;
   globalThis.fetch = async (url, opts) => {
-    if (String(url).includes("api.resend.com")) {
-      kv.emails.push(JSON.parse(opts.body));
-      return { ok: true, status: 200, json: async () => ({ id: "fake-email" }) };
-    }
     const cmd = JSON.parse(opts.body); commands.push(cmd);
     let result = null;
     if (cmd[0] === "SET") {
@@ -1146,12 +1141,11 @@ function installFakeKV() {
     else if (cmd[0] === "EXPIRE") result = 1;
     return { ok: true, status: 200, json: async () => ({ result }) };
   };
-  return { store, commands, emails: kv.emails, restore() {
+  return { store, commands, restore() {
     globalThis.fetch = realFetch;
     delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
     delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
-    delete process.env.RESEND_API_KEY; delete process.env.OTP_FROM_EMAIL; delete process.env.OTP_REQUIRED;
-  } };
+    } };
 }
 async function call(handler, req) { const res = fakeRes(); await handler(req, res); return res; }
 function cookieOf(res) {
@@ -1498,11 +1492,11 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   for (const needle of ["/api/auth", "/api/share", "recoveryCode", "Forgot password", "Create short link",
     "Create private long link", "Open preview", "DEMO_CHANGE_LIMIT", "Continue without account",
     "auth-email-hint", "aria-invalid", "Did you mean", "disposable_email", "ADHD planner",
-    "register-verify", "otpRequired", "auth-otp-code", "one-time-code", "email_not_configured",
     "emailTypoHint", "emailTypoGate", "typoGateState", "Keep ${emailCheck.email} and continue",
-    "email_send_failed", "emailSendFailedMessage", "resendStatus", "auth-otp-fallback",
-    "sending address is not verified", "testing mode"])
+    "Creating your account"])
     ok(appJs.includes(needle), `app wiring contains "${needle}"`);
+  for (const gone of ["register-verify", "otpRequired", "auth-otp", "email_send_failed", "resendStatus", "Check your email"])
+    ok(!appJs.includes(gone), `email-code wiring removed: "${gone}"`);
 }
 {
   // Service worker cache list matches real files; api never cached.
