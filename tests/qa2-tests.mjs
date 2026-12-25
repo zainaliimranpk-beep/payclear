@@ -3162,13 +3162,48 @@ sec("email-otp-register");
   const content = AT.otpEmailContent("123456");
   ok(content.subject.includes("123456") && content.text.includes("10 minutes")
     && content.html.includes("123456") && content.text.includes("ADHD planner"), "otp email content branded with expiry");
-  // Typo-hint logic (live bug: hint hid behind stale error, submit created account).
-  eq(C.emailTypoHint("test@gmial.com").suggestion, "test@gmail.com", "typo hint suggestion gmial");
-  eq(C.emailTypoHint("test@gmial.com").show, true, "typo hint shows");
-  eq(C.emailTypoHint("test@gmial.com").blockSubmit, true, "typo hint pauses first submit");
-  eq(C.emailTypoHint("test@gmial.com", "test@gmial.com").blockSubmit, false, "typo kept after confirm submit");
-  eq(C.emailTypoHint("test@gmail.com").show, false, "no typo hint for gmail");
-  eq(C.emailTypoHint("test@@gmial.com").show, false, "no typo hint for invalid address");
+  // Typo-hint logic (live bugs: hint hid behind stale error; then
+  // hint showed on input but first submit still created account).
+  eq(C.emailTypoHint("test2@gmial.com").suggestion, "test2@gmail.com", "typo hint suggestion gmial");
+  eq(C.emailTypoHint("test2@gmial.com").show, true, "typo hint shows");
+  eq(C.emailTypoHint("test2@gmail.com").show, false, "no typo hint for gmail");
+  eq(C.emailTypoHint("test2@@gmial.com").show, false, "no typo hint for invalid address");
+  // Regression simulation: hint shown while typing must NOT confirm.
+  {
+    let gateState = { pausedEmail: "", confirmReady: false };
+    // Typing: hint appears (input + blur), state untouched.
+    eq(C.emailTypoHint("test2@gmial.com").show, true, "regression: hint shown on input");
+    eq(gateState.pausedEmail, "", "regression: showing hint does not pause/confirm");
+    eq(gateState.confirmReady, false, "regression: showing hint does not arm confirm");
+    // First Create-account submit: pauses, no account/code yet.
+    let gate = C.emailTypoGate("test2@gmial.com", gateState);
+    eq(gate.blockSubmit, true, "regression: first submit after hint pauses");
+    eq(gate.suggestion, "test2@gmail.com", "regression: pause offers suggestion");
+    gateState = gate.state;
+    // Duplicate submit in same gesture (confirm not yet armed): pauses.
+    gate = C.emailTypoGate("test2@gmial.com", gateState);
+    eq(gate.blockSubmit, true, "regression: duplicate submit same gesture pauses");
+    gateState = gate.state;
+    // Caller arms confirmReady on next tick; deliberate resubmit keeps as typed.
+    gateState = { ...gateState, confirmReady: true };
+    gate = C.emailTypoGate("test2@gmial.com", gateState);
+    eq(gate.blockSubmit, false, "regression: second deliberate submit keeps typo address");
+    // Tapping suggestion instead: corrected address never pauses.
+    gate = C.emailTypoGate("test2@gmail.com", { pausedEmail: "", confirmReady: false });
+    eq(gate.blockSubmit, false, "typo: corrected suggestion submits freely");
+    eq(gate.state.pausedEmail, "", "typo: corrected suggestion clears gate state");
+    // Editing to a different typo after pausing pauses again.
+    gate = C.emailTypoGate("test2@hotmial.com", { pausedEmail: "test2@gmial.com", confirmReady: true });
+    eq(gate.blockSubmit, true, "typo: different typo address pauses again");
+    eq(gate.suggestion, "test2@hotmail.com", "typo: different typo suggestion");
+    // Case/space-insensitive pause matching.
+    gate = C.emailTypoGate(" Test2@Gmial.com ", { pausedEmail: "test2@gmial.com", confirmReady: true });
+    eq(gate.blockSubmit, false, "typo: confirmed pause matches normalised address");
+    // Normal address with stale gate state clears it.
+    gate = C.emailTypoGate("someone@example.com", { pausedEmail: "test2@gmial.com", confirmReady: true });
+    eq(gate.blockSubmit, false, "typo: normal address never pauses");
+    eq(gate.state.confirmReady, false, "typo: normal address clears gate state");
+  }
 
   const kv = installFakeKV();
   try {

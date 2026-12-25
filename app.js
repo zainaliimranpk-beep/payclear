@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
+  accountSpaceId, authGateDecision, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -2882,7 +2882,11 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     let mode = "login";
     let savedEmail = "";
     let savedName = "";
-    let confirmedTypoEmail = ""; // typo address the user chose to keep
+    // Typo submit gate: { pausedEmail, confirmReady }. Showing the
+    // hint never sets this; only a paused submit does, and
+    // confirmReady is armed on the next tick so a duplicate submit
+    // in the same gesture cannot slip through as "confirmation".
+    let typoGateState = { pausedEmail: "", confirmReady: false };
     let pendingRegister = null; // { email, password, name } awaiting email code
     const overlay = document.createElement("div");
     overlay.className = "auth-gate";
@@ -2947,7 +2951,12 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         <button type="button" class="btn btn-ghost btn-block" id="auth-otp-back">Back to sign up</button>
         <p class="hint">Just looking? <a href="${esc(demoLink(window.location.href))}">Try the demo</a> — no login needed.</p>
       </section>`;
-      overlay.querySelector("#auth-otp-back").addEventListener("click", () => { mode = "register"; draw(); });
+      overlay.querySelector("#auth-otp-back").addEventListener("click", () => {
+        mode = "register";
+        // This address already passed the typo pause to get here.
+        if (pendingRegister) typoGateState = { pausedEmail: pendingRegister.email, confirmReady: true };
+        draw();
+      });
       overlay.querySelector("#auth-otp-resend").addEventListener("click", async (ev) => {
         if (!pendingRegister) return draw();
         ev.target.disabled = true;
@@ -3022,36 +3031,47 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
       overlay.querySelector("#auth-switch").addEventListener("click", () => {
         savedEmail = overlay.querySelector("#auth-email")?.value.trim() || savedEmail;
         savedName = overlay.querySelector("#auth-name")?.value.trim() || savedName;
-        mode = mode === "login" ? "register" : "login"; draw();
+        mode = mode === "login" ? "register" : "login";
+        typoGateState = { pausedEmail: "", confirmReady: false }; draw();
       });
       overlay.querySelector("#auth-forgot")?.addEventListener("click", () => {
         savedEmail = overlay.querySelector("#auth-email")?.value.trim() || savedEmail;
-        mode = "forgot"; draw();
+        mode = "forgot";
+        typoGateState = { pausedEmail: "", confirmReady: false }; draw();
       });
       const fb = overlay.querySelector("#auth-fallback");
       if (fb) fb.addEventListener("click", () => { overlay.remove(); resolve(null); });
-      // Gentle typo hint. It must appear on input, blur AND submit, and
-      // it clears any stale error from a previous try instead of hiding
-      // behind it (the old bug: test@gmial.com created an account with
-      // no hint after an earlier invalid-email error).
+      // Gentle typo hint. It appears on input, blur AND submit, and
+      // replaces any stale error from a previous try instead of
+      // hiding behind it. Showing it is display only: it never
+      // touches typoGateState, so seeing the hint while typing does
+      // not count as confirming the address (live bug: hint showed
+      // on input, first Create-account submit still went through).
       const emailInput = overlay.querySelector("#auth-email");
       const emailHint = overlay.querySelector("#auth-email-hint");
       const showTypoHint = () => {
-        const { suggestion } = emailTypoHint(emailInput.value, confirmedTypoEmail);
+        const { suggestion } = emailTypoHint(emailInput.value);
         if (!suggestion) return false;
         emailInput.removeAttribute("aria-invalid");
         emailHint.innerHTML =
           `Did you mean <button type="button" class="btn btn-ghost" id="auth-email-fix">${esc(suggestion)}</button>? ` +
-          `Tap it to fix the address, or press the button below again to keep yours.`;
+          `Tap it to use that address, or press the button below again to keep yours as typed.`;
         emailHint.querySelector("#auth-email-fix")?.addEventListener("click", () => {
           emailInput.value = suggestion; savedEmail = suggestion;
-          confirmedTypoEmail = ""; emailHint.innerHTML = "";
+          typoGateState = { pausedEmail: "", confirmReady: false };
+          emailHint.innerHTML = "";
+          const submitBtn = overlay.querySelector("#auth-form button[type=submit]");
+          if (submitBtn) submitBtn.textContent =
+            mode === "login" ? "Log in" : mode === "forgot" ? "Set new password" : "Create account";
           emailInput.focus();
         });
         return true;
       };
       emailInput.addEventListener("input", () => {
-        if (emailInput.value.trim().toLowerCase() !== confirmedTypoEmail) confirmedTypoEmail = "";
+        // Editing away from the paused address cancels the pause:
+        // the next submit of a typo address pauses again.
+        if (emailInput.value.trim().toLowerCase() !== typoGateState.pausedEmail)
+          typoGateState = { pausedEmail: "", confirmReady: false };
         if (!showTypoHint() && emailError) {
           // Typing again clears the stale error once the address is valid.
           if (validateEmail(emailInput.value, { blockDisposable: mode === "register" }).ok) {
@@ -3072,13 +3092,27 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         const emailCheck = validateEmail(email, { blockDisposable: mode === "register" });
         if (!emailCheck.ok) return draw("", emailCheck.reason === "disposable"
           ? AUTH_ERRORS.disposable_email : AUTH_ERRORS.invalid_email);
-        // Pause once on a likely typo so the hint is actually seen;
-        // submitting the same address again keeps it as typed.
-        const typo = emailTypoHint(email, confirmedTypoEmail);
+        // Pause on the first submit of a likely typo — even if the
+        // hint was already showing while typing — so no account is
+        // created and no code email is sent yet. The user taps the
+        // suggestion to use the corrected address, or submits again
+        // (button relabelled) to keep the address as typed.
+        const typo = emailTypoGate(email, typoGateState);
+        typoGateState = typo.state;
         if (typo.blockSubmit) {
-          confirmedTypoEmail = emailCheck.email;
           showTypoHint();
-          emailHint.querySelector("#auth-email-fix")?.focus();
+          const submitBtn = e.target.querySelector("button[type=submit]");
+          if (submitBtn) {
+            submitBtn.textContent = `Keep ${emailCheck.email} and continue`;
+            submitBtn.focus();
+          }
+          // Arm confirmation only after this submit has finished, so
+          // a duplicate submit in the same gesture still pauses.
+          const pausedEmail = typoGateState.pausedEmail;
+          setTimeout(() => {
+            if (typoGateState.pausedEmail === pausedEmail)
+              typoGateState = { pausedEmail, confirmReady: true };
+          }, 0);
           return;
         }
         if (!isValidPassword(password)) return draw(AUTH_ERRORS.weak_password);

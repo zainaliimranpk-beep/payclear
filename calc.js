@@ -1240,17 +1240,34 @@ export function validateEmail(email, { blockDisposable = false } = {}) {
 export function isValidEmail(email) {
   return validateEmail(email).ok;
 }
-// Typo-hint state for the auth form. The hint must show whenever the
-// address looks like a known typo — on input, on blur and on submit —
-// and it replaces (never hides behind) a stale error from a previous
-// try. On submit it pauses once: the user taps the suggestion to fix
-// the address, or submits the same address again to keep it as typed.
-export function emailTypoHint(email, confirmedEmail = "") {
+// Typo hint for the auth form: display only. Showing the hint (on
+// input, on blur, or when the form is redrawn) must NEVER count as
+// the user confirming the address — that was the live bug where the
+// hint appeared while typing and the first Create-account submit
+// still went through.
+export function emailTypoHint(email) {
   const e = normalizeEmail(email);
   const suggestion = validateEmail(e).ok ? emailTypoSuggestion(e) : null;
-  if (!suggestion) return { suggestion: null, show: false, blockSubmit: false };
-  const confirmed = normalizeEmail(confirmedEmail) === e;
-  return { suggestion, show: true, blockSubmit: !confirmed };
+  return { suggestion, show: Boolean(suggestion) };
+}
+// Submit gate for a likely typo. State: { pausedEmail, confirmReady }.
+// First submit of a typo address pauses on the form (no account, no
+// code email) and records pausedEmail with confirmReady=false; the
+// caller arms confirmReady only after that submit has finished
+// (next tick), so a duplicate/double submit in the same gesture
+// still pauses. A later, separate submit of the same address is the
+// user choosing to keep it as typed and is allowed through. Editing
+// the address (pausedEmail no longer matches) pauses again.
+export function emailTypoGate(email, state = {}) {
+  const e = normalizeEmail(email);
+  const { suggestion } = emailTypoHint(e);
+  const cleared = { pausedEmail: "", confirmReady: false };
+  if (!suggestion) return { suggestion: null, show: false, blockSubmit: false, state: cleared };
+  const paused = normalizeEmail(state.pausedEmail || "") === e;
+  if (paused && state.confirmReady)
+    return { suggestion, show: true, blockSubmit: false, state: { pausedEmail: e, confirmReady: true } };
+  return { suggestion, show: true, blockSubmit: true,
+    state: { pausedEmail: e, confirmReady: false } };
 }
 export function isValidPassword(password) {
   return typeof password === "string" && password.length >= 8 && password.length <= 200;
