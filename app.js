@@ -3,7 +3,7 @@ import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, ETSY_LINK, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
   actualEntriesForDate, calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
-  calendarMonthTotals, debtExtraSimulation, debtSummary, demoChangesLeft, demoLink,
+  calendarMonthTotals, debtExtraSimulation, debtSummary, demoChangesLeft, demoLink, DEMO_URL,
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
@@ -2115,7 +2115,7 @@ function renderMore() {
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
       Clearly labelled, easy to reset. Resetting the sample numbers does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
-      <input id="demo-link-input" type="text" readonly value="${esc(demoLink(baseUrl))}">
+      <input id="demo-link-input" type="text" readonly value="${esc(DEMO_URL)}">
       <div class="stack" style="margin-top:.6rem">
         <button type="button" class="btn btn-ghost btn-block" data-action="copy-link" data-id="demo-link-input">Copy demo link</button>
         <button type="button" class="btn btn-soft btn-block" data-action="load-demo">${state.settings.demo ? "Reset demo data" : "Load demo data"}</button>

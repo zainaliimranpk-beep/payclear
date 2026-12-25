@@ -1,3 +1,6 @@
+App: https://adhdplanner-app.vercel.app
+Demo: https://adhdplanner-demo.vercel.app/?demo=1
+
 # ADHD planner customer access — accounts, demo, personal links, share access and offline copies
 
 This note is for the seller. It explains, honestly, what each customer gets

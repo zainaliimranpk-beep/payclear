@@ -1,5 +1,8 @@
 # ADHD planner
 
+- App: https://adhdplanner-app.vercel.app
+- Demo: https://adhdplanner-demo.vercel.app/?demo=1
+
 **See what is safe to spend today, without doing the maths.**
 
 ADHD planner is an original, mobile-first budgeting planner for adults who find

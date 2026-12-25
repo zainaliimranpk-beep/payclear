@@ -2028,6 +2028,8 @@ function personalLink(baseUrl, spaceId) {
   const id = sanitizeSpaceId(spaceId);
   return id ? linkWithParams(baseUrl, { space: id }) : linkWithParams(baseUrl, {});
 }
+const DEMO_URL = "https://adhdplanner-demo.vercel.app/?demo=1";
+const APP_URL = "https://adhdplanner-app.vercel.app";
 function demoLink(baseUrl) {
   return linkWithParams(baseUrl, { demo: "1" });
 }
@@ -4668,7 +4670,7 @@ function renderMore() {
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
       Clearly labelled, easy to reset. Resetting the sample numbers does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
-      <input id="demo-link-input" type="text" readonly value="${esc(demoLink(baseUrl))}">
+      <input id="demo-link-input" type="text" readonly value="${esc(DEMO_URL)}">
       <div class="stack" style="margin-top:.6rem">
         <button type="button" class="btn btn-ghost btn-block" data-action="copy-link" data-id="demo-link-input">Copy demo link</button>
         <button type="button" class="btn btn-soft btn-block" data-action="load-demo">${state.settings.demo ? "Reset demo data" : "Load demo data"}</button>

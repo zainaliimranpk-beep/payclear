@@ -1136,6 +1136,8 @@ export function personalLink(baseUrl, spaceId) {
   const id = sanitizeSpaceId(spaceId);
   return id ? linkWithParams(baseUrl, { space: id }) : linkWithParams(baseUrl, {});
 }
+export const DEMO_URL = "https://adhdplanner-demo.vercel.app/?demo=1";
+export const APP_URL = "https://adhdplanner-app.vercel.app";
 export function demoLink(baseUrl) {
   return linkWithParams(baseUrl, { demo: "1" });
 }
