@@ -170,7 +170,7 @@ sec("backend-auth-validation");
   ok(AT.sessionKey("tok123").startsWith("payclear:session:"), "sessionKey prefix");
   ok(!AT.sessionKey("tok123").includes("tok123"), "sessionKey hides token");
   ok(AT.sessionKey("a") !== AT.sessionKey("b"), "sessionKey distinct");
-  eq(AT.SESSION_SECONDS, 30 * 24 * 3600, "session 30 days");
+  eq(AT.SESSION_SECONDS, 180 * 24 * 3600, "session remembered 180 days");
   eq(AT.MAX_FAILED_LOGINS, 10, "max failed logins 10");
   // readCookie matrix
   const cookieCases = [
@@ -279,8 +279,15 @@ sec("backend-auth-handler");
     eq(Object.keys(extraRec).sort().join(","), "createdAt,email,hash,name,recoveryHash,recoverySalt,salt,sessionVersion", "stored record exact credential-only keys");
     // cookie flags complete
     const sc = res.headers["Set-Cookie"];
-    for (const flag of ["payclear_session=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=2592000"])
+    for (const flag of ["payclear_session=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=15552000", "Expires="])
       ok(sc.includes(flag), `session cookie has ${flag}`);
+    // remember-me refresh: a visit renews cookie + server TTL, same token
+    const meRes = await call(authHandler, get({ cookie: cookieOf(res) }));
+    eq(meRes.statusCode, 200, "me refresh 200");
+    eq(meRes.body.rememberedDays, 180, "me reports 180 remembered days");
+    ok((meRes.headers["Set-Cookie"] || "").includes("Max-Age=15552000"), "me renews cookie");
+    eq(cookieOf(meRes), cookieOf(res), "me renews same token");
+    eq(kv.ttls.get(AT.sessionKey(tokenOf(res))), 15552000, "me renews server session TTL");
     ok(tokenOf(res).length >= 40, "session token long random");
     ok(!sc.includes("extra@example.com"), "cookie carries no email");
     // duplicate register never overwrites: original password still works, new one doesn't
@@ -309,7 +316,7 @@ sec("backend-auth-handler");
     // session record shape in KV: hashed key, expiry, no budget
     const sessEntry = [...kv.store.entries()].find(([k]) => k === AT.sessionKey(tokenOf(res)));
     ok(sessEntry, "session stored under hashed key");
-    eq(kv.ttls.get(AT.sessionKey(tokenOf(res))), 2592000, "session KV expiry 30d");
+    eq(kv.ttls.get(AT.sessionKey(tokenOf(res))), 15552000, "session KV expiry 180d");
     const sessRec = JSON.parse(sessEntry[1]);
     eq(Object.keys(sessRec).sort().join(","), "createdAt,email,name,sessionVersion", "session record keys");
     // logout variants: no cookie, bad cookie, good cookie twice
@@ -2854,7 +2861,7 @@ sec("overnight5-backend-interleave");
     ok(sessRaw, "o5 session record exists in KV");
     const sess = JSON.parse(sessRaw[1]);
     eq(Object.keys(sess).sort(), ["createdAt", "email", "name", "sessionVersion"], "o5 session record credential-only keys");
-    eq(kv.ttls.get(sessRaw[0]), AT.SESSION_SECONDS, "o5 session TTL is 30 days");
+    eq(kv.ttls.get(sessRaw[0]), AT.SESSION_SECONDS, "o5 session TTL is 180 days");
     // Corrupted sessionVersion type (string) -> 401 + session deleted.
     const loginA2 = await call(authHandler, post({ action: "login", email: "alpha5@example.com", password: "alpha-new-55" }));
     const tokA2 = tokenOf(loginA2);

@@ -14,7 +14,7 @@ are stored as people register; login only works for a stored account.
 
 - **In the database: only credentials** — email, optional name, and a
   salted scrypt password hash (never the plain password), plus a
-  30-day session token. Nothing else.
+  180-day remembered session token (renewed on every visit; log in once per device). Nothing else.
 - **The budget is never in the database.** Each user's numbers stay in
   their private local JSON/IndexedDB on their own device, in a space
   tied to their account, so two accounts on one browser never mix.

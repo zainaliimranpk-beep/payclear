@@ -120,7 +120,7 @@ Online, ADHD planner opens with a friendly login/register screen
 (`api/auth.js`, same KV store as short links). **Only credentials are
 stored in the database**: email, optional name, and a salted scrypt
 password hash (never the plain password). Sessions are a random token
-in an HttpOnly cookie, 30 days; failed logins are rate-limited
+in an HttpOnly cookie, remembered for 180 days and renewed on every visit (log in once per device); failed logins are rate-limited
 (10 tries / 15 minutes). A login only works for an account that was
 registered; wrong email/password gets one generic message.
 

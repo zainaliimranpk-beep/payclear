@@ -30,7 +30,11 @@ const { promisify } = require("util");
 const scrypt = promisify(crypto.scrypt);
 
 const SESSION_COOKIE = "payclear_session";
-const SESSION_SECONDS = 30 * 24 * 60 * 60; // 30 days
+// Remember-me: log in once on a device and stay logged in for about
+// 6 months. Every visit (GET me) extends both the cookie and the
+// server session, so an active customer is not asked again. Logout
+// and password reset still kill the session immediately.
+const SESSION_SECONDS = 180 * 24 * 60 * 60; // 180 days
 const MAX_BODY_CHARS = 4096;
 const MAX_FAILED_LOGINS = 10;
 const FAILED_WINDOW_SECONDS = 15 * 60;
@@ -166,10 +170,12 @@ function send(res, status, body, cookie) {
   if (cookie) res.setHeader("Set-Cookie", cookie);
   res.end(JSON.stringify(body));
 }
-const sessionCookie = (token) =>
-  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_SECONDS}`;
+const sessionCookie = (token, now = Date.now()) =>
+  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; ` +
+  `Max-Age=${SESSION_SECONDS}; Expires=${new Date(now + SESSION_SECONDS * 1000).toUTCString()}`;
 const clearedCookie = () =>
-  `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+  `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0; ` +
+  `Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 
 function readCookie(req, name) {
   const header = (req.headers && (req.headers.cookie || req.headers.Cookie)) || "";
@@ -240,7 +246,11 @@ async function handler(req, res) {
         await redis(config, ["DEL", sessionKey(token)]);
         return send(res, 401, { error: "not_logged_in" }, clearedCookie());
       }
-      return send(res, 200, { user: publicUser(user) });
+      // Sliding remember-me: using the app renews the login for
+      // another 180 days (server TTL + cookie), same token.
+      await redis(config, ["EXPIRE", sessionKey(token), SESSION_SECONDS]);
+      return send(res, 200, { user: publicUser(user), rememberedDays: 180 },
+        sessionCookie(token));
     }
 
     if (req.method !== "POST") {
@@ -369,6 +379,6 @@ module.exports = handler;
 module.exports._test = {
   storageConfig, normalizeEmail, isValidEmail, validateEmail, isDisposableEmail, emailTypoSuggestion, isValidPassword,
   hashPassword, verifyPassword, userKey, sessionKey, readCookie,
-  SESSION_COOKIE, SESSION_SECONDS, MAX_FAILED_LOGINS,
+  SESSION_COOKIE, SESSION_SECONDS, MAX_FAILED_LOGINS, sessionCookie, clearedCookie,
   generateRecoveryCode, normalizeRecoveryCode, isValidRecoveryCode,
 };

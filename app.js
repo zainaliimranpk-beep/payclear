@@ -7,7 +7,7 @@ import {
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
-  accountSpaceId, authGateDecision, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
+  accountSpaceId, authGateDecision, canonicalAppRedirect, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, sortTransactions, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
   transferToSavings, uid, upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending,
@@ -20,6 +20,13 @@ import {
    ?demo=1 uses its own "demo" space, so trying the demo never touches real data.
    Online, an account login picks a per-account space (acct-…); only the
    credentials are stored on the server, never the budget. */
+// Old/alternate links go to the one canonical domain first, so the
+// remember-me login cookie is always on the same host (cookies do
+// not carry between payclear-phi / app / demo domains).
+try {
+  const canonical = canonicalAppRedirect(window.location.href);
+  if (canonical) window.location.replace(canonical);
+} catch { /* offline file copy: stay */ }
 const URL_PARAMS = new URLSearchParams(window.location.search);
 // Demo always uses its own space, so a demo link can never overwrite a
 // customer's personal space even if both parameters are present.
@@ -32,6 +39,19 @@ let DB_NAME = STORAGE.dbName;
 let KEY_PREFIX = STORAGE.keyPrefix;
 let accountUser = null; // { email, name } when logged in online
 let authFallback = false; // continued without account (backend unreachable)
+// Remember-me (email only, never the password): prefill the login
+// box on this device. The actual staying-logged-in is the HttpOnly
+// session cookie (180 days, renewed on every visit).
+const REMEMBERED_EMAIL_KEY = "payclear:remembered-email";
+function rememberedEmail() {
+  try { return localStorage.getItem(REMEMBERED_EMAIL_KEY) || ""; } catch { return ""; }
+}
+function rememberEmail(email) {
+  try {
+    if (email) localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
+    else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+  } catch { /* private mode */ }
+}
 function setSpace(spaceId) {
   SPACE_ID = spaceId;
   STORAGE = storageNames(SPACE_ID);
@@ -1996,7 +2016,7 @@ function renderMore() {
 
     ${foldOpen("account-card", "Your account", "Login details only — your budget stays on this device", true)}
       ${accountUser ? `
-        <p class="muted">You are logged in as <strong>${esc(accountUser.email)}</strong>.</p>
+        <p class="muted">You are logged in as <strong>${esc(accountUser.email)}</strong>. This device remembers you for about 6 months, renewed each visit, so you will not be asked for your password every time.</p>
         <p class="hint">Only your email and a scrambled (hashed) password are stored on the server.
         Your budget numbers live only in this browser, on this device, in your own account space —
         they are never uploaded. The one exception is a short share link you create yourself:
@@ -2308,7 +2328,7 @@ document.addEventListener("click", async (e) => {
     if (!isValidPassword(pw)) { showToast("Type your current password first, then tap again.", false); return; }
     el.disabled = true;
     try {
-      const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+      const res = await fetch("/api/auth", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "generate-recovery-code", password: pw }) });
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.recoveryCode) {
@@ -2337,7 +2357,8 @@ document.addEventListener("click", async (e) => {
     }
   }
   else if (action === "logout") {
-    try { await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" },
+    rememberEmail("");
+    try { await fetch("/api/auth", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }) }); } catch { /* reload shows the gate anyway */ }
     window.location.href = window.location.href.split(/[?#]/)[0];
   }
@@ -2931,7 +2952,7 @@ const AUTH_ERRORS = {
 function showAuthGate({ note = "", allowFallback = false } = {}) {
   return new Promise((resolve) => {
     let mode = "login";
-    let savedEmail = "";
+    let savedEmail = rememberedEmail();
     let savedName = "";
     // Typo submit gate: { pausedEmail, confirmReady }. Showing the
     // hint never sets this; only a paused submit does, and
@@ -2985,6 +3006,9 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         <p class="muted">See what is safe to spend today, without doing the maths.</p>
         <p class="hint">Only your email and a scrambled (hashed) password are stored online.
         Your budget numbers stay private on this device — they are never uploaded.</p>
+        <p class="hint"><strong>Log in once on this device</strong> and we will remember you
+        for about 6 months — you will not be asked for your password every time you open
+        the link. Only log out on a shared device.</p>
         ${note ? `<p class="hint"><strong>${esc(note)}</strong></p>` : ""}
         ${error ? `<p class="hint" role="alert"><strong>${esc(error)}</strong></p>` : ""}
         ${mode === "forgot" ? `<p class="hint">Type your email, the recovery code you were shown
@@ -3108,15 +3132,15 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         btn.textContent = mode === "login" ? "Logging in…" : mode === "forgot" ? "Checking your code…" : "Creating your account…";
         try {
           const res = await fetch("/api/auth", {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
             body: JSON.stringify(mode === "forgot"
               ? { action: "reset-with-code", email, recoveryCode: String(f.get("recoveryCode") || "").trim(), newPassword: password }
               : { action: mode, email, password,
                   name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
           });
           const body = await res.json().catch(() => ({}));
-          if (res.ok && body.user && body.recoveryCode) { drawRecovery(body.recoveryCode, body.user); return; }
-          if (res.ok && body.user) { overlay.remove(); resolve(body.user); return; }
+          if (res.ok && body.user && body.recoveryCode) { rememberEmail(body.user.email); drawRecovery(body.recoveryCode, body.user); return; }
+          if (res.ok && body.user) { rememberEmail(body.user.email); overlay.remove(); resolve(body.user); return; }
           if (res.status === 501 || res.status === 502) {
             note = "The login service could not be reached just now, so you can continue without an account on this device.";
             allowFallback = true;
@@ -3165,10 +3189,32 @@ async function authGate() {
     shareLink: Boolean(URL_PARAMS.get("s")) || /#share=/.test(window.location.hash),
   });
   if (decision === "open") return;
-  try {
-    const res = await fetch("/api/auth", { headers: { Accept: "application/json" } });
+  // Never flash the login form while the remembered session is being
+  // checked: show a plain "checking" card, then go straight in.
+  const checking = document.createElement("div");
+  checking.className = "auth-gate";
+  checking.setAttribute("role", "status");
+  checking.innerHTML = `<section class="card auth-card">
+    <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
+    <h1>Checking your login…</h1>
+    <p class="muted">If you logged in on this device before, you go straight in — no password needed.</p>
+  </section>`;
+  document.body.appendChild(checking);
+  const checkSession = async () => {
+    const res = await fetch("/api/auth", { credentials: "same-origin", headers: { Accept: "application/json" } });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.user) { await enterAccountSpace(body.user); return; }
+    return { res, body };
+  };
+  try {
+    let { res, body } = await checkSession();
+    // One retry on a network/server hiccup before showing any gate,
+    // so a flaky connection never looks like "logged out again".
+    if (res.status >= 500) {
+      await new Promise((r) => setTimeout(r, 700));
+      ({ res, body } = await checkSession());
+    }
+    checking.remove();
+    if (res.ok && body.user) { rememberEmail(body.user.email); await enterAccountSpace(body.user); return; }
     if (res.status === 401) {
       const user = await showAuthGate();
       if (user) await enterAccountSpace(user);
@@ -3182,6 +3228,7 @@ async function authGate() {
     });
     if (user) await enterAccountSpace(user); else authFallback = true;
   } catch {
+    checking.remove();
     const user = await showAuthGate({
       note: "You seem to be offline, so you can continue without an account on this device.",
       allowFallback: true,

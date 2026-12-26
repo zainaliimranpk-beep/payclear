@@ -1326,6 +1326,35 @@ export function accountSpaceId(email) {
 // Decide whether the login gate applies before the app opens.
 // "open" = go straight in (offline file, demo, shared-budget link/space).
 // "check" = online: ask the server who is logged in, gate if nobody.
+// One canonical home for the login cookie. Cookies are host-only, so
+// logging in on payclear-phi.vercel.app does NOT carry to
+// adhdplanner-app.vercel.app (and vice versa) — tapping a different
+// link looked like "it asks for my password every time". Send old
+// links to the canonical app domain, and a bare demo-domain link
+// (no ?demo=1) into the demo instead of the login gate. Returns the
+// URL to go to, or null to stay. Share links are left alone.
+export function canonicalAppRedirect(href) {
+  let url;
+  try { url = new URL(href); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  if (url.searchParams.get("s") || /#share=/.test(url.hash)) return null;
+  const demo = url.searchParams.get("demo") === "1";
+  if (url.hostname === "payclear-phi.vercel.app") {
+    url.hostname = demo ? "adhdplanner-demo.vercel.app" : "adhdplanner-app.vercel.app";
+    url.protocol = "https:";
+    return url.toString();
+  }
+  if (url.hostname === "adhdplanner-demo.vercel.app" && !demo) {
+    url.searchParams.set("demo", "1");
+    return url.toString();
+  }
+  if (url.hostname === "adhdplanner-app.vercel.app" && demo) {
+    url.hostname = "adhdplanner-demo.vercel.app";
+    return url.toString();
+  }
+  return null;
+}
+
 export function authGateDecision({ protocol = "", demo = false, sharedSpace = false, shareLink = false } = {}) {
   if (!/^https?:$/.test(protocol)) return "open"; // offline file copy: no login scene
   if (demo) return "open"; // Etsy demo stays open, clearly labelled

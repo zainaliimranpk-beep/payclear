@@ -6,7 +6,7 @@ import {
   defaultState, deleteCalendarEvent, deleteTransaction, demoChangesLeft, demoLink, demoState, editTransaction, envelopeStatus,
   filterTransactions, friendlyDateLabel, goalPlanner, incomeReceivedForSource, insights, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, neededPerMonth, nextDemoUsed, nextPaydays,
   nextOccurrence, nextPaydayAfter, parseBackup, parseDemoUsed, pauseCountdown, personalLink, payBill, recentCategoryIds,
-  accountSpaceId, authGateDecision, decodeShare, emailTypoSuggestion, isDemoShareOrigin, isDisposableEmail, validateEmail, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
+  accountSpaceId, authGateDecision, canonicalAppRedirect, decodeShare, emailTypoSuggestion, isDemoShareOrigin, isDisposableEmail, validateEmail, isFreshState, encodeShare, isValidEmail, isValidPassword, isValidSharePayload, isValidShortShareId, remainingToBudget, requiredPerPeriod, safeSharePercent, sanitizeSpaceId, savingsPace, serializeBackup, setCalendarEventDone, setupProgress, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shareableState, shortShareLink, shouldShowOnboarding, storageNames, shiftMonth, todayISO,
   signedTxMinor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV, transferToSavings,
   upcomingCalendarItems, upcomingTimeline, validateMoneyInput, weeklySpending, whatIf, yearlyHighlights, yearlyReview,
 } from "../calc.js";
@@ -774,6 +774,21 @@ check("auth: email/password validation and gate decision", () => {
   assert.equal(authGateDecision({ protocol: "https:", shareLink: true }), "open");
   assert.equal(authGateDecision({ protocol: "https:" }), "check");
   assert.equal(authGateDecision({ protocol: "http:" }), "check");
+  // Remember-me canonical domain: cookies are host-only, so old/demo
+  // links must land on the one domain that holds the login cookie.
+  assert.equal(canonicalAppRedirect("https://payclear-phi.vercel.app/?view=today"),
+    "https://adhdplanner-app.vercel.app/?view=today");
+  assert.equal(canonicalAppRedirect("https://payclear-phi.vercel.app/?demo=1"),
+    "https://adhdplanner-demo.vercel.app/?demo=1");
+  assert.equal(canonicalAppRedirect("https://adhdplanner-demo.vercel.app/"),
+    "https://adhdplanner-demo.vercel.app/?demo=1");
+  assert.equal(canonicalAppRedirect("https://adhdplanner-app.vercel.app/?demo=1"),
+    "https://adhdplanner-demo.vercel.app/?demo=1");
+  assert.equal(canonicalAppRedirect("https://adhdplanner-app.vercel.app/"), null);
+  assert.equal(canonicalAppRedirect("https://adhdplanner-demo.vercel.app/?demo=1"), null);
+  assert.equal(canonicalAppRedirect("https://payclear-phi.vercel.app/?s=AbCd1234"), null);
+  assert.equal(canonicalAppRedirect("file:///tmp/ADHD-planner.html"), null);
+  assert.equal(canonicalAppRedirect("not a url"), null);
 });
 
 check("auth: per-account local space is stable and isolated", () => {
@@ -830,6 +845,8 @@ await asyncCheck("api/auth: register, duplicate, login, me, logout, hash not pla
     assert.equal(res.body.user.email, "alex@example.com");
     const cookie = res.headers["Set-Cookie"];
     assert.ok(cookie.includes("payclear_session=") && cookie.includes("HttpOnly") && cookie.includes("Secure"));
+    assert.ok(cookie.includes("SameSite=Lax") && cookie.includes("Path=/"));
+    assert.ok(cookie.includes("Max-Age=15552000") && cookie.includes("Expires="), "remembered 180 days");
     const userKeys = [...store.keys()].filter((k) => k.startsWith("payclear:user:"));
     assert.equal(userKeys.length, 1);
     const record = JSON.parse(store.get(userKeys[0]));
@@ -846,6 +863,9 @@ await asyncCheck("api/auth: register, duplicate, login, me, logout, hash not pla
     // me with/without cookie
     res = await call({ method: "GET", headers: { cookie: sessionCookie } });
     assert.equal(res.statusCode, 200); assert.equal(res.body.user.name, "Alex");
+    assert.equal(res.body.rememberedDays, 180);
+    assert.ok(res.headers["Set-Cookie"].includes("Max-Age=15552000"), "visit renews cookie");
+    assert.equal(res.headers["Set-Cookie"].split(";")[0], sessionCookie, "same token renewed");
     res = await call({ method: "GET", headers: {} });
     assert.equal(res.statusCode, 401);
 
