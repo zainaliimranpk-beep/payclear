@@ -966,15 +966,51 @@ eq(C.demoChangesLeft(C.nextDemoUsed(C.demoUsedAtPageLoad())), 14,
   eq(decide({ used: 15 }), "block", "16th click blocked at zero");
   eq(decide({ used: 15, kind: "toggle" }), "block", "toggle blocked at zero");
   eq(decide({ used: 15, inLimitPopup: true }), "free", "limit popup close/purchase free");
-  // Popup/dialog × close never deducts a change, at any count.
-  eq(decide({ isPopupClose: true }), "free", "popup X close free");
-  eq(decide({ isPopupClose: true, used: 14 }), "free", "popup X close free on last change");
-  eq(decide({ isPopupClose: true, used: 15 }), "free", "popup X close still free at zero");
-  eq(decide({ isPopupClose: true, used: 15, inLimitPopup: true }), "free",
-    "limit popup X close free at zero");
-  // Other dialog buttons are not the ×: they still count/block as before.
-  eq(decide({ isPopupClose: false }), "count", "other dialog button counts");
-  eq(decide({ isPopupClose: false, used: 15 }), "block", "other dialog button blocked at zero");
+  // Any merely-close/dismiss control never deducts, at any count:
+  // opening counts once, then every close type is free.
+  const closeCases = [
+    ["sheet X", { demoFree: "popup-close", label: "×", ariaLabel: "Close", inDialog: true }],
+    ["dialog Cancel", { action: "close-sheet", label: "Cancel", inDialog: true }],
+    ["dialog Dismiss", { action: "share-dismiss", label: "Dismiss", inDialog: true }],
+    ["dialog Done", { action: "close-sheet", id: "recovery-done", label: "Done", inDialog: true }],
+    ["dialog Okay", { action: "close-sheet", label: "Okay", inDialog: true }],
+    ["guide Got it", { id: "guide-close", label: "Got it", inDialog: true }],
+    ["limit Keep looking around", { action: "close-sheet", label: "Keep looking around", inDialog: true }],
+    ["banner Later", { action: "dismiss-backup", label: "Later" }],
+    ["banner Not now", { action: "dismiss-catchup", label: "Not now" }],
+    ["onboarding Skip for now", { id: "ob-skip", label: "Skip for now" }],
+    ["Back link", { label: "Back to demo" }],
+    ["method=dialog submit", { label: "Close", formMethod: "dialog", inDialog: true }],
+    ["closing open fold summary", { label: "Backup", isOpenSummary: true }],
+    ["Hide entries", { action: "envelope-expand", label: "Hide entries" }],
+    ["Refresh to update", { action: "apply-update", label: "Refresh to update" }],
+  ];
+  for (const [name, descriptor] of closeCases) {
+    eq(C.isDemoCloseControl(descriptor), true, `${name} recognised as close control`);
+    let seqUsed = 0;
+    if (decide({ used: seqUsed }) === "count") seqUsed = C.nextDemoUsed(seqUsed); // open
+    eq(seqUsed, 1, `${name}: opening spends one change`);
+    const closeDecision = decide({ used: seqUsed,
+      isCloseControl: C.isDemoCloseControl(descriptor) });
+    eq(closeDecision, "free", `${name}: closing after opening is free`);
+    if (closeDecision === "count") seqUsed = C.nextDemoUsed(seqUsed);
+    eq(seqUsed, 1, `${name}: counter unchanged by close`);
+    eq(decide({ used: 15, isCloseControl: C.isDemoCloseControl(descriptor) }), "free",
+      `${name}: still free at zero`);
+  }
+  eq(decide({ isCloseControl: true, used: 14 }), "free", "close free on last change");
+  // Data-changing lookalikes and ordinary dialog buttons still count/block.
+  eq(C.isDemoCloseControl({ action: "toggle-event", label: "Done" }), false,
+    "calendar Done changes data, not a close control");
+  eq(C.isDemoCloseControl({ action: "close-month", label: "Close this month (save snapshot)" }), false,
+    "close-month saves a snapshot, not a close control");
+  eq(C.isDemoCloseControl({ label: "Save", inDialog: true }), false, "dialog Save is not close");
+  eq(C.isDemoCloseControl({ label: "Entries (3)", action: "envelope-expand" }), false,
+    "opening entries is not close");
+  eq(C.isDemoCloseControl({ label: "Backup", isOpenSummary: false }), false,
+    "opening a fold summary is not close");
+  eq(decide({ isCloseControl: false }), "count", "other dialog button counts");
+  eq(decide({ isCloseControl: false, used: 15 }), "block", "other dialog button blocked at zero");
   // Backdrop dismissal is the same free action as the ×; inside clicks are not.
   const rect = { left: 100, right: 300, top: 100, bottom: 400 };
   eq(C.isDialogBackdropClick({ targetIsDialog: true, x: 50, y: 200, rect }), true,
@@ -1560,19 +1596,24 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
     "demo-disabled", "DEMO_LIMIT_MESSAGE", "Purchase from our store",
     'document.addEventListener("click"', 'document.addEventListener("pointerdown"',
     'document.addEventListener("submit"', "guardDemoControlChange",
-    "Navbar/section navigation and closing a popup with × are free", "each colour or light/dark click counts",
+    "Navbar/section navigation and closing/dismissing a popup are free", "each colour or light/dark click counts",
     '"goto-view"', '"goto-section"'])
     ok(appJs.includes(needle), `demo guard wiring contains "${needle}"`);
   ok(appJs.includes('data-action="color-theme"') && appJs.includes('data-action="theme-mode"'),
     "palette and light/dark are counted button actions");
-  // Popup × exemption wiring: marked in HTML, recognised in app.js,
-  // exempt from disable-at-zero, and its method="dialog" submit is free.
+  // Close/dismiss exemption wiring: X marked in HTML, every close type
+  // recognised dynamically in app.js, exempt from disable-at-zero, and
+  // its method="dialog" submit is free.
   ok(indexHtml.includes('data-demo-free="popup-close"'), "sheet X marked demo-free in HTML");
   ok(indexHtml.includes('class="icon-btn sheet-close"'), "sheet X carries sheet-close class");
-  for (const needle of ["isPopupCloseControl", "isPopupClose: isPopupCloseControl(control)",
-    "sheet-close-form", "isDialogBackdropClick", 'e.target === sheet',
-    '=== "dialog") return', "closing a popup with × are free"])
-    ok(appJs.includes(needle), `popup-close exemption wiring contains "${needle}"`);
+  for (const needle of ["isCloseControl", "isCloseControl: isCloseControl(control)",
+    "isDemoCloseControl", "sheet-close-form", "isDialogBackdropClick", 'e.target === sheet',
+    '=== "dialog") return', "closing/dismissing a popup are free",
+    'data-action="close-sheet"', 'id="guide-close"', 'id="ob-skip"',
+    'data-action="dismiss-backup"', 'data-action="dismiss-catchup"',
+    'data-action="share-dismiss"'])
+    ok(appJs.includes(needle), `close exemption wiring contains "${needle}"`);
+  ok(!appJs.includes("isPopupCloseControl"), "old X-only exemption replaced");
   ok(!appJs.includes('addEventListener("cancel"'),
     "Escape dialog cancel is not intercepted/counted");
   ok(!appJs.includes("Trying themes is free"), "theme-free wording removed");
@@ -1612,6 +1653,12 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   for (const a of assets) ok(existsSync(root + a), `SW cached file exists: ${a}`);
   ok(swJs.includes('startsWith("/api/")'), "SW never caches /api/");
   ok(/payclear-v\d+/.test(swJs), "SW cache versioned");
+  for (const needle of ["skipWaiting", "clients.claim", 'cache: "reload"',
+    'cache: "no-cache"', "Network-first"])
+    ok(swJs.includes(needle), `SW fresh-deploy wiring contains "${needle}"`);
+  for (const needle of ['updateViaCache: "none"', "reg.update()",
+    '"controllerchange"', '"visibilitychange"'])
+    ok(appJs.includes(needle), `SW update-check wiring contains "${needle}"`);
   // Manifest valid + icons exist.
   const manifest = JSON.parse(read("manifest.webmanifest"));
   eq(manifest.name, "ADHD planner 2027", "manifest name");

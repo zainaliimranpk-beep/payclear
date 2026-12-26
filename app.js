@@ -6,7 +6,7 @@ import {
   calendarMonthTotals, debtExtraSimulation, debtPayoffEstimate, debtSummary, demoChangesLeft, demoLink, DEMO_URL, APP_URL,
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
-  demoControlDecision, demoUsedAtPageLoad, insights, isDialogBackdropClick, isDuplicateDemoClick, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, pauseCountdown, payBill,
+  demoControlDecision, demoUsedAtPageLoad, insights, isDemoCloseControl, isDialogBackdropClick, isDuplicateDemoClick, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, canonicalAppRedirect, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, sortTransactions, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
@@ -219,19 +219,21 @@ function etsyUrl() {
 }
 
 /* ---------- demo click counting ----------
-   Only main-navbar section navigation and closing a popup/dialog with
-   its × button are free (Escape and backdrop dismissal of the sheet
-   are the same action, so they are free too). Every other trusted
-   click on a button, link, summary, select or toggle/control counts
-   once — including Appearance colour palette and light/dark/system,
-   in-page sub-navigation, view switches, open/save/cancel, Undo and
-   Reset. Typing in text fields, scrolling and plain background clicks
-   are free. The counter lives only in this open page: reloading or
+   Only main-navbar/section navigation and merely closing or
+   dismissing a popup, sheet, banner or open section are free — ×,
+   Close, Cancel, Dismiss, Back, Done, Okay, Got it, Later, Not now
+   and Skip for now included, plus Escape/backdrop dismissal. Opening
+   the popup/section counts; closing it never does. Every other
+   trusted click on a button, link, summary, select or toggle/control
+   counts once — including Appearance colour palette and
+   light/dark/system, view switches, open/save, Undo and Reset.
+   Typing in text fields, scrolling and plain background clicks are
+   free. The counter lives only in this open page: reloading or
    opening the demo in a new tab starts again at 15. At zero, every
    non-navbar control is aria-disabled (still focusable so
    keyboard/screen-reader users can reach it and hear the limit popup);
-   the popup's purchase/close controls, any dialog × and the skip link
-   stay usable. */
+   close/dismiss controls, the popup's purchase control and the skip
+   link stay usable. */
 const DEMO_CONTROL_SELECTOR =
   'button, a[href], summary, select, [role="button"], [role="switch"], ' +
   'input[type="checkbox"], input[type="radio"], input[type="button"], ' +
@@ -282,16 +284,25 @@ function isDemoLimitControl(control) {
   const sheet = document.getElementById("sheet");
   return Boolean(sheet?.dataset.demoLimit === "1" && control?.closest("#sheet"));
 }
-function isPopupCloseControl(control) {
-  // The × on a popup/dialog/sheet never spends a demo change. The one
-  // sheet dialog (every popup in the app) marks its × in index.html;
-  // the class/form checks keep the exemption if the marker is dropped.
-  // Other dialog buttons (Save, Cancel, Dismiss, …) still count.
+function isCloseControl(control) {
+  // Any control that merely closes/dismisses never spends a demo
+  // change: the sheet ×, Cancel/Dismiss/Done/Okay/Got it in a dialog,
+  // banner Later/Not now, onboarding Skip for now, Back links, and
+  // closing an already-open fold. Dynamically generated controls are
+  // recognised from their action/id/label, not a fixed element list.
   if (!control) return false;
-  if (control.dataset?.demoFree === "popup-close") return true;
-  return Boolean(control.closest?.("dialog") &&
-    (control.classList?.contains("sheet-close") ||
-     control.closest?.(".sheet-close-form")));
+  return isDemoCloseControl({
+    action: control.dataset?.action || "",
+    id: control.id || "",
+    label: control.textContent || "",
+    ariaLabel: control.getAttribute?.("aria-label") || "",
+    demoFree: control.dataset?.demoFree || "",
+    inDialog: Boolean(control.closest?.("dialog")),
+    formMethod: control.form?.method || control.closest?.("form")?.method || "",
+    className: typeof control.className === "string" ? control.className : "",
+    isOpenSummary: (control.tagName || "").toLowerCase() === "summary" &&
+      Boolean(control.closest?.("details")?.open),
+  }) || Boolean(control.closest?.(".sheet-close-form"));
 }
 function demoDecisionFor(control, trusted = true) {
   return demoControlDecision({
@@ -300,7 +311,7 @@ function demoDecisionFor(control, trusted = true) {
     inMainNav: isMainNavControl(control),
     inLimitPopup: isDemoLimitControl(control),
     isSkipLink: Boolean(control?.classList?.contains("skip-link")),
-    isPopupClose: isPopupCloseControl(control),
+    isCloseControl: isCloseControl(control),
   });
 }
 function renderDemoBanner() {
@@ -311,7 +322,7 @@ function renderDemoBanner() {
   const left = demoChangesLeft(demoUsed);
   const url = etsyUrl();
   demoBanner.innerHTML = left > 0
-    ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Navbar/section navigation and closing a popup with × are free; other button/toggle clicks count. Every new page load starts again at 15; resetting sample numbers on this page does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
+    ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Navbar/section navigation and closing/dismissing a popup are free; other button/toggle clicks count. Every new page load starts again at 15; resetting sample numbers on this page does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
        <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
        <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
        <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
@@ -324,7 +335,7 @@ function applyDemoLimitState(root = document) {
   const limited = Boolean(state.settings.demo && !canDemoChange(demoUsed));
   root.querySelectorAll?.(DEMO_CONTROL_SELECTOR).forEach((control) => {
     const exempt = isMainNavControl(control) || isDemoLimitControl(control) ||
-      isPopupCloseControl(control) ||
+      isCloseControl(control) ||
       control.classList?.contains("skip-link");
     if (limited && !exempt) {
       control.setAttribute("aria-disabled", "true");
@@ -449,9 +460,9 @@ document.addEventListener("input", guardDemoControlChange, true);
 document.addEventListener("submit", (e) => {
   if (!e.isTrusted || !state.settings.demo) return;
   const submitter = e.submitter || null;
-  // The dialog × submits its method="dialog" form to close the popup;
-  // that dismissal is free, so its submit must not spend a change.
-  if (isPopupCloseControl(submitter) ||
+  // A close control may submit its method="dialog" form to dismiss
+  // the popup; that dismissal is free, so its submit must not count.
+  if (isCloseControl(submitter) ||
       (e.target?.method || "").toLowerCase() === "dialog") return;
   if (submitter && demoCountedControls.has(submitter)) {
     demoCountedControls.delete(submitter);
@@ -682,8 +693,8 @@ function closeSheet() {
   delete s.dataset.demoLimit;
   if (s.open) s.close();
 }
-// Dismissing the sheet is free in the demo, however it is done: the ×
-// button (exempt above), Escape (the native dialog cancel, never
+// Dismissing the sheet is free in the demo, however it is done: any
+// close/dismiss button (exempt above), Escape (native dialog cancel, never
 // intercepted or counted here), or clicking the backdrop.
 $("#sheet").addEventListener("click", (e) => {
   const sheet = e.currentTarget;
@@ -2414,7 +2425,7 @@ function renderMore() {
 
     ${foldOpen("demo-card", "Demo", "Sample numbers and the shareable demo link")}
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
-      Navbar/section navigation and closing a popup with × are free; every other button/toggle click counts, including themes and light/dark. Every new page load starts again at 15; resetting the sample numbers on this page does not refill free changes.</p>
+      Navbar/section navigation and closing/dismissing a popup are free; every other button/toggle click counts, including themes and light/dark. Every new page load starts again at 15; resetting the sample numbers on this page does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
       <input id="demo-link-input" type="text" readonly value="${esc(DEMO_URL)}">
       <div class="stack" style="margin-top:.6rem">
@@ -3553,7 +3564,24 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
   else if (params.get("action") === "income") openIncome();
   if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
     try {
-      const reg = await navigator.serviceWorker.register("sw.js");
+      // updateViaCache:"none" + an explicit update check on every load
+      // (and when the tab becomes visible again) so a new deploy is
+      // picked up promptly instead of old cached code running on.
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloadingForUpdate = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        // New worker claimed this page: reload once to run the fresh
+        // code. First-ever install (no previous controller) needs none.
+        if (!hadController || reloadingForUpdate) return;
+        reloadingForUpdate = true;
+        window.location.reload();
+      });
+      const reg = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+      const checkForUpdate = () => { reg.update().catch(() => {}); };
+      checkForUpdate();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") checkForUpdate();
+      });
       reg.addEventListener("updatefound", () => {
         const worker = reg.installing;
         if (!worker) return;

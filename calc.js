@@ -1113,7 +1113,7 @@ export function transactionStats(transactions) {
 // Demo mode gives this many free changes on every fresh page load:
 // opening, reloading or opening a new tab always starts again at 15.
 // Within that open page, only main-navbar section navigation and
-// closing a popup/dialog with its × button are free; every other
+// merely closing/dismissing a popup, sheet or section are free; every other
 // trusted button/toggle/control click counts once (including colour
 // palette and light/dark/system).
 export const DEMO_CHANGE_LIMIT = 15;
@@ -1123,23 +1123,70 @@ export const DEMO_COUNTED_CONTROL_KINDS = [
   "button", "link", "summary", "select", "toggle", "range", "color", "file",
 ];
 
+const DEMO_CLOSE_ACTIONS = new Set([
+  "close-sheet", "close-popup", "close-dialog", "cancel", "dismiss",
+  "share-dismiss", "dismiss-backup", "dismiss-catchup", "back", "apply-update",
+]);
+const DEMO_CLOSE_IDS = new Set(["guide-close", "ob-skip", "recovery-done"]);
+const DEMO_DIALOG_CLOSE_LABELS = new Set([
+  "×", "x", "close", "cancel", "dismiss", "back", "done", "okay", "ok",
+  "got it", "keep looking around",
+]);
+const DEMO_DISMISS_LABELS = new Set([
+  "×", "x", "close", "cancel", "dismiss", "later", "not now",
+  "skip for now", "hide entries",
+]);
+// Actions whose labels can look like dismissal but which change data.
+const DEMO_NOT_CLOSE_ACTIONS = new Set(["toggle-event", "close-month"]);
+
+function normalizeDemoLabel(label) {
+  return String(label || "").toLowerCase().replace(/[‹›←→]/g, " ")
+    .replace(/[^a-z0-9×]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+// True only for a control that merely closes/dismisses a popup, sheet,
+// banner, onboarding or open section: ×, Close, Cancel, Dismiss, Back,
+// Done, Okay, Got it, Keep looking around, Later, Not now, Skip for now,
+// Hide entries, or closing an already-open fold summary. Opening the
+// popup/section counts; closing it never does. Data-changing lookalikes
+// (calendar "Done", "Close this month") are not close controls.
+export function isDemoCloseControl({
+  action = "", id = "", label = "", ariaLabel = "", demoFree = "",
+  inDialog = false, formMethod = "", className = "",
+  isOpenSummary = false,
+} = {}) {
+  if (["popup-close", "close", "dismiss"].includes(demoFree)) return true;
+  if (String(formMethod).toLowerCase() === "dialog") return true;
+  if (String(className).split(/\s+/).includes("sheet-close")) return true;
+  if (DEMO_NOT_CLOSE_ACTIONS.has(action)) return false;
+  if (DEMO_CLOSE_ACTIONS.has(action) || DEMO_CLOSE_IDS.has(id)) return true;
+  if (isOpenSummary) return true;
+  const labels = [normalizeDemoLabel(label), normalizeDemoLabel(ariaLabel)];
+  if (labels.some((l) => l === "back" || l.startsWith("back to "))) return true;
+  if (inDialog && labels.some((l) => DEMO_DIALOG_CLOSE_LABELS.has(l))) return true;
+  if (labels.some((l) => DEMO_DISMISS_LABELS.has(l))) return true;
+  // Done/Okay/Got it outside a dialog only when they are not a data action.
+  if (!action && labels.some((l) => ["done", "okay", "ok", "got it"].includes(l))) return true;
+  return false;
+}
+
 // Pure click decision used by app.js and tests. Typing, scrolling and
 // plain text/background clicks are free; programmatic clicks are ignored.
 export function demoControlDecision({
   demo = false, used = 0, trusted = true, kind = "none",
   inMainNav = false, inLimitPopup = false, isSkipLink = false,
-  isPopupClose = false,
+  isPopupClose = false, isCloseControl = false,
 } = {}) {
   if (!demo || !trusted) return "ignore";
-  // Closing a popup/dialog with its × never spends a change, even at
-  // zero — the visitor must always be able to dismiss a popup.
-  if (inMainNav || inLimitPopup || isSkipLink || isPopupClose) return "free";
+  // Merely closing/dismissing never spends a change, even at zero —
+  // the visitor must always be able to dismiss a popup.
+  if (inMainNav || inLimitPopup || isSkipLink || isPopupClose || isCloseControl) return "free";
   if (!DEMO_COUNTED_CONTROL_KINDS.includes(kind)) return "free";
   return canDemoChange(used) ? "count" : "block";
 }
 
 // A click on a modal dialog's backdrop (the dialog element itself,
-// outside its box) is the same dismissal as its × button, so it is
+// outside its box) is the same dismissal as its close button, so it is
 // free in the demo too. Clicks inside the box are not backdrop clicks.
 export function isDialogBackdropClick({ targetIsDialog = false, x = 0, y = 0, rect = null } = {}) {
   if (!targetIsDialog || !rect) return false;

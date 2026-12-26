@@ -109,7 +109,7 @@ Add `?demo=1` to the site address — for example
 separate space, clearly labelled, with **15 free changes on every fresh
 page load** — first open, reload and each new tab all start again at 15,
 whoever opens it. Only navbar/section
-navigation and closing a popup with its × button are free; every
+navigation and closing/dismissing a popup, sheet or section are free; every
 other button/toggle click counts
 once, including view switches, colour palette and
 light/dark/system. Typing and scrolling are free. The banner shows how
