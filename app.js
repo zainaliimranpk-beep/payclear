@@ -376,7 +376,7 @@ function pageLabel(view) {
 function setView(view) {
   if (!VIEWS[view]) view = "today";
   currentView = view;
-  document.title = `${pageLabel(view) === "Today" && view !== "today" ? (GROUPS[VIEWS[view].tab]?.label || "Today") : pageLabel(view)} · ADHD planner`;
+  document.title = `${pageLabel(view) === "Today" && view !== "today" ? (GROUPS[VIEWS[view].tab]?.label || "Today") : pageLabel(view)} · ADHD planner 2027`;
   try {
     const url = new URL(window.location.href);
     if (view === "today") url.searchParams.delete("view"); else url.searchParams.set("view", view);
@@ -571,7 +571,7 @@ function openSpent(preset = {}) { openTrack("spending", preset); }
 function openIncome(preset = {}) { openTrack("income", preset); }
 
 function openGuide() {
-  openSheet("How ADHD planner works", `
+  openSheet("How ADHD planner 2027 works", `
     <p class="muted">One calm number, four simple tabs. Here is the whole idea.</p>
     <div class="guide-grid">
       <div class="guide-card">
@@ -979,7 +979,7 @@ function openOnboarding() {
     </form>
     <div class="stack">
       <button type="button" class="btn btn-soft btn-block" id="ob-demo">Try the demo first</button>
-      <button type="button" class="btn btn-ghost btn-block" id="ob-guide">How ADHD planner works</button>
+      <button type="button" class="btn btn-ghost btn-block" id="ob-guide">How ADHD planner 2027 works</button>
       <button type="button" class="btn btn-ghost btn-block" id="ob-skip">Skip for now</button>
     </div>
     <p class="hint">No bank connection. Your budget data stays on this device; only login details are stored online.</p>`);
@@ -1048,7 +1048,7 @@ function renderToday() {
   if (needsSetup) {
     if (lastSafeAnnounced !== "setup") {
       lastSafeAnnounced = "setup";
-      announce("Welcome to ADHD planner. Add your current balance to see what is safe to spend.");
+      announce("Welcome to ADHD planner 2027. Add your current balance to see what is safe to spend.");
     }
   } else if (lastSafeAnnounced !== r.safeMinor) {
     lastSafeAnnounced = r.safeMinor;
@@ -1067,7 +1067,7 @@ function renderToday() {
           <p class="safe-label">${needsSetup ? "Let us find your number" : r.isNegative ? "Shortfall until payday" : "Safe to spend until payday"}</p>
           <p class="safe-number ${!needsSetup && r.isNegative ? "is-negative" : ""}" aria-live="polite">${needsSetup ? "—" : money(Math.abs(r.safeMinor))}</p>
           ${needsSetup
-            ? `<p class="per-day">Add your current balance and next payday, and ADHD planner will work out what is safe to spend. Nothing is wrong — it just needs your starting numbers.</p>`
+            ? `<p class="per-day">Add your current balance and next payday, and ADHD planner 2027 will work out what is safe to spend. Nothing is wrong — it just needs your starting numbers.</p>`
             : r.isNegative
             ? `<p class="per-day">That is <strong>${money(r.shortfallMinor)} more</strong> than is free right now.</p>`
             : `<p class="per-day">Today's gentle guide: <strong>${money(r.perDayMinor)}</strong></p>`}
@@ -1685,7 +1685,7 @@ function renderGoals() {
             </div>
             ${(() => { const pace = savingsPace(state, g);
               if (pace.done) return '<p class="hint"><span class="badge badge-done">On track</span> Target reached.</p>';
-              if (!pace.perMonthMinor) return '<p class="hint">Add a target date and ADHD planner will work out a monthly amount.</p>';
+              if (!pace.perMonthMinor) return '<p class="hint">Add a target date and ADHD planner 2027 will work out a monthly amount.</p>';
               return `<p class="hint">To reach this by ${friendlyDate(g.targetDate)}, about <strong>${money(pace.perMonthMinor)} a month</strong> for ${pace.months} month${pace.months === 1 ? "" : "s"}.
                 ${pace.onTrack
                   ? '<span class="badge badge-done">On track</span>'
@@ -1905,7 +1905,7 @@ function renderMore() {
         Currency and envelope rollover live in Settings below, in one place.</p>
         <p><button class="btn btn-block" type="submit">Save setup</button></p>
       </form>
-      <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How ADHD planner works</button>
+      <button type="button" class="btn btn-soft btn-block" data-action="open-guide">How ADHD planner 2027 works</button>
     ${foldClose()}
 
     ${foldOpen("insights-card", "Insights", "A calm snapshot of this month")}
@@ -2049,7 +2049,7 @@ function renderMore() {
 
     ${foldOpen("share-card", "Share access", "Let someone you trust see this budget", true)}
       <p class="muted">Give access to any person — partner, family or friend — without sharing bank details.
-      ADHD planner has no bank connection, so a share link only carries your budget numbers.</p>
+      ADHD planner 2027 has no bank connection, so a share link only carries your budget numbers.</p>
       <p class="hint"><strong>How it works:</strong> the link holds a snapshot of your budget today.
       The other person opens it and can browse and analyse every page in their own separate space —
       your numbers and theirs never mix. It is <strong>not live</strong>: when your budget changes,
@@ -2083,7 +2083,7 @@ function renderMore() {
         ${navigator.share ? `<button type="button" class="btn btn-soft btn-block" data-action="native-share">Share…</button>` : ""}
         ` : ""}
         ${window.location.protocol === "file:" ? `<p class="hint">You are using the offline file copy. A share link only opens where the
-          ADHD planner page itself can be reached, so for someone else the backup file or the summary below works better.</p>` : ""}
+          ADHD planner 2027 page itself can be reached, so for someone else the backup file or the summary below works better.</p>` : ""}
         <label class="field" for="share-summary-input">Short summary (for messaging apps)</label>
         <textarea id="share-summary-input" rows="7" readonly>${esc(shareSummaryText(state))}</textarea>
         <button type="button" class="btn btn-ghost btn-block" data-action="copy-link" data-id="share-summary-input">Copy summary</button>
@@ -2133,7 +2133,7 @@ function renderMore() {
           Small celebration when a bill is paid or a goal moves</label>
         <p><button class="btn btn-block" type="submit">Save settings</button></p>
       </form>
-      ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install ADHD planner on this device</button>' : ""}
+      ${installPrompt ? '<button type="button" class="btn btn-soft btn-block" data-action="install">Install ADHD planner 2027 on this device</button>' : ""}
     ${foldClose()}
 
     ${foldOpen("personal-card", "Your personal link", "Your own private space on this device")}
@@ -2158,7 +2158,7 @@ function renderMore() {
         <li>Entries are stored in this browser only. Your budget is never uploaded; only login details (email + scrambled password) are stored online, plus a short share snapshot if you create one.</li>
         <li>Each personal link opens a separate space. Another person's link cannot show your entries.</li>
         <li>Clearing this browser's site data would erase your space, so export a backup now and then.</li>
-        <li>To use ADHD planner on another device, export a backup here and import it there.</li>
+        <li>To use ADHD planner 2027 on another device, export a backup here and import it there.</li>
       </ul>
     ${foldClose()}
 
@@ -2176,8 +2176,8 @@ function renderMore() {
       </div>
     ${foldClose()}
 
-    ${foldOpen("about-card", "About ADHD planner", "Privacy, installing and shortcuts", true)}
-      <p>ADHD planner shows one clear number: what is safe to spend until payday. No bank connection. Works offline after the first load.</p>
+    ${foldOpen("about-card", "About ADHD planner 2027", "Privacy, installing and shortcuts", true)}
+      <p>ADHD planner 2027 shows one clear number: what is safe to spend until payday. No bank connection. Works offline after the first load.</p>
       <h3>Your data, in short</h3>
       <ul class="shortcut-list">
         <li>Your budget stays on this device. It is not uploaded.</li>
@@ -2194,18 +2194,18 @@ function renderMore() {
       <details><summary>I missed a few days. Is my plan ruined?</summary>
         <p class="muted">Not at all. Tap “Missed a few days? Catch me up” on Today, enter your real balance, and continue. The difference is labelled untracked, with no guilt.</p></details>
       <details><summary>How do I move to a new phone?</summary>
-        <p class="muted">Export a backup (More → Backup &amp; your link), open ADHD planner on the new phone, log in, and import the backup file there. Logging in alone does not move your budget, because it is never uploaded.</p></details>
+        <p class="muted">Export a backup (More → Backup &amp; your link), open ADHD planner 2027 on the new phone, log in, and import the backup file there. Logging in alone does not move your budget, because it is never uploaded.</p></details>
       <details><summary>I forgot my password</summary>
         <p class="muted">Use the recovery code you were shown when you created your account, on the login screen. There is no reset email, so keep the code somewhere safe.</p></details>
       <details><summary>Can someone else see my budget?</summary>
         <p class="muted">Only if you send them a share link. That shows a snapshot from the moment you made it; it does not update live, and anyone with the link can view it, so send it only to someone you trust.</p></details>
       <details><summary>Does it work without internet?</summary>
         <p class="muted">Yes, after the first load the online app works offline, and the downloaded offline copy works with no internet and no login at all.</p></details>
-      <p class="muted">ADHD planner is a planning tool, not financial or medical advice.</p>
+      <p class="muted">ADHD planner 2027 is a planning tool, not financial or medical advice.</p>
       <h3>Install on your phone</h3>
       <p class="muted">${installPrompt
-        ? "Tap the install button in Settings above, then ADHD planner lives on your home screen and works offline."
-        : "In your browser menu choose “Add to Home Screen” or “Install app”. After the first load, ADHD planner works fully offline."}
+        ? "Tap the install button in Settings above, then ADHD planner 2027 lives on your home screen and works offline."
+        : "In your browser menu choose “Add to Home Screen” or “Install app”. After the first load, ADHD planner 2027 works fully offline."}
         <span id="net-status">${navigator.onLine ? "You are online right now." : "You are offline. Everything still works."}</span></p>
       <h3>Keyboard shortcuts (desktop)</h3>
       <ul class="shortcut-list">
@@ -2233,9 +2233,9 @@ function render() {
   if (net) {
     net.hidden = navigator.onLine && !updateReady;
     net.innerHTML = updateReady
-      ? `<span>A new version of ADHD planner is ready.</span>
+      ? `<span>A new version of ADHD planner 2027 is ready.</span>
          <button type="button" class="btn btn-small" data-action="apply-update">Refresh to update</button>`
-      : `<span>You are offline. ADHD planner still works, and your data stays here.</span>`;
+      : `<span>You are offline. ADHD planner 2027 still works, and your data stays here.</span>`;
   }
   const demoBanner = $("#demo-banner");
   demoBanner.hidden = !state.settings.demo;
@@ -2243,11 +2243,11 @@ function render() {
     const left = demoChangesLeft(demoUsed);
     const url = etsyUrl();
     demoBanner.innerHTML = left > 0
-      ? `<span class="demo-banner-text"><strong>Demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
+      ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
          <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
          <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
          <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
-      : `<span class="demo-banner-text"><strong>Demo</strong> · free changes used up. Looking around is still free; resetting does not refill changes.</span>
+      : `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · free changes used up. Looking around is still free; resetting does not refill changes.</span>
          <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
          <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`;
   }
@@ -2261,7 +2261,7 @@ function render() {
       `<span><strong>Shared budget.</strong> You are viewing a budget someone shared with you.
        It lives in its own space on this device — your own numbers are separate and untouched.
        Changes here stay on this device only; they do not go back to the sender.</span>
-       <a class="btn btn-small" style="text-decoration:none" href="${esc(sharedBackUrl(window.location.href, fromDemo))}">${fromDemo ? "Back to demo" : "Back to my ADHD planner"}</a>`;
+       <a class="btn btn-small" style="text-decoration:none" href="${esc(sharedBackUrl(window.location.href, fromDemo))}">${fromDemo ? "Back to demo" : "Back to my ADHD planner 2027"}</a>`;
     }
   }
 
@@ -2371,7 +2371,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "demo-exit") {
     // Leave the demo space untouched; go to the real app to log in / set up.
     if (/^https?:$/.test(window.location.protocol)) {
-      if (window.confirm("Leave the demo and go to your own ADHD planner? The demo sample stays here, and you can come back to it any time with the demo link."))
+      if (window.confirm("Leave the demo and go to your own ADHD planner 2027? The demo sample stays here, and you can come back to it any time with the demo link."))
         window.location.href = APP_URL;
     } else if (window.confirm("Leave the demo and start with your own numbers in this offline copy? The sample numbers will be cleared.")) {
       state = defaultState(); undoStack = []; await save(); setView("today"); render(); openOnboarding();
@@ -2415,7 +2415,7 @@ document.addEventListener("click", async (e) => {
       showToast("Private long link ready instead. Only send it to someone you trust.", false);
     };
     if (!/^https?:$/.test(window.location.protocol)) {
-      fallback("Short links need the online ADHD planner site, so here is the private long link instead — it never leaves your device.");
+      fallback("Short links need the online ADHD planner 2027 site, so here is the private long link instead — it never leaves your device.");
     } else {
       showToast("Creating your short link…", false);
       try {
@@ -2441,7 +2441,7 @@ document.addEventListener("click", async (e) => {
   }
   else if (action === "native-share") {
     try {
-      await navigator.share({ title: "My ADHD planner budget", text: "Here is my ADHD planner budget snapshot. Budget numbers only — no bank details.", url: shortShareLinkValue || shareLinkValue });
+      await navigator.share({ title: "My ADHD planner 2027 budget", text: "Here is my ADHD planner 2027 budget snapshot. Budget numbers only — no bank details.", url: shortShareLinkValue || shareLinkValue });
     } catch { /* user cancelled the share sheet */ }
   }
   else if (action === "share-view" && pendingShare) {
@@ -2453,12 +2453,12 @@ document.addEventListener("click", async (e) => {
     window.location.href = `${window.location.href.split(/[?#]/)[0]}?space=${sharedId}${fromDemo ? "&from=demo" : ""}`;
   }
   else if (action === "share-copy-mine" && pendingShare) {
-    if (window.confirm("Copy this shared budget into your ADHD planner? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
+    if (window.confirm("Copy this shared budget into your ADHD planner 2027? It will replace the numbers in this space. Export a backup first if you want to keep them.")) {
       const shared = pendingShare.state;
       pendingShare = null;
       clearShareHash();
       closeSheet();
-      await mutate("Shared budget copied into your ADHD planner.", () => { state = shared; }, null, { free: true });
+      await mutate("Shared budget copied into your ADHD planner 2027.", () => { state = shared; }, null, { free: true });
       setView("today"); render();
     }
   }
@@ -2671,7 +2671,7 @@ document.addEventListener("click", async (e) => {
     installPrompt = null; render();
   }
   else if (action === "reset-all") {
-    if (window.confirm("Erase all ADHD planner data on this device? Export a backup first if you want to keep it.")) {
+    if (window.confirm("Erase all ADHD planner 2027 data on this device? Export a backup first if you want to keep it.")) {
       undoStack = [];
       clearOnboardingSeen();
       state = defaultState();
@@ -2918,14 +2918,14 @@ function openShareSheet() {
   if (!pendingShare) return;
   const shared = pendingShare.state;
   const who = (shared.settings.name || "").trim();
-  openSheet("Someone shared their ADHD planner budget with you", `
+  openSheet("Someone shared their ADHD planner 2027 budget with you", `
     <p>${who ? `<strong>${esc(who)}</strong> shared` : "Someone shared"} a snapshot of their budget
     ${pendingShare.sharedOn ? `from ${esc(pendingShare.sharedOn)}` : ""}. Budget numbers only — no bank details.</p>
     <p class="muted">Viewing it opens it in a separate space on this device, so your own numbers stay
     exactly as they are. It is a snapshot, not live: their later changes will not appear here.</p>
     <div class="stack">
       <button type="button" class="btn btn-block" data-action="share-view">View it (separate space)</button>
-      <button type="button" class="btn btn-soft btn-block" data-action="share-copy-mine">Copy into my ADHD planner</button>
+      <button type="button" class="btn btn-soft btn-block" data-action="share-copy-mine">Copy into my ADHD planner 2027</button>
       <button type="button" class="btn btn-ghost btn-block" data-action="share-dismiss">Dismiss</button>
     </div>`);
 }
@@ -2969,7 +2969,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     const drawRecovery = (code, user) => {
       overlay.innerHTML = `
       <section class="card auth-card">
-        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
+        <div class="brand" aria-label="ADHD planner 2027"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner 2027</span></div>
         <h1 id="auth-title">Your recovery code</h1>
         <p class="muted">Write this down and keep it somewhere safe. It is shown
         <strong>once</strong> — we only store a scrambled copy, so nobody can show it again.</p>
@@ -2981,7 +2981,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         <div class="stack">
           <button type="button" class="btn btn-block" id="auth-recovery-copy">Copy code</button>
           <label class="check-row"><input type="checkbox" id="auth-recovery-ack"> I have written my recovery code down somewhere safe.</label>
-          <button type="button" class="btn btn-big" id="auth-recovery-done" disabled>Continue to ADHD planner</button>
+          <button type="button" class="btn btn-big" id="auth-recovery-done" disabled>Continue to ADHD planner 2027</button>
         </div>
       </section>`;
       overlay.querySelector("#auth-recovery-copy").addEventListener("click", async () => {
@@ -3001,7 +3001,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     const draw = (error = "", emailError = "") => {
       overlay.innerHTML = `
       <section class="card auth-card">
-        <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
+        <div class="brand" aria-label="ADHD planner 2027"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner 2027</span></div>
         <h1 id="auth-title">${mode === "login" ? "Welcome back" : mode === "forgot" ? "Forgot your password?" : "Create your account"}</h1>
         <p class="muted">See what is safe to spend today, without doing the maths.</p>
         <p class="hint">Only your email and a scrambled (hashed) password are stored online.
@@ -3195,7 +3195,7 @@ async function authGate() {
   checking.className = "auth-gate";
   checking.setAttribute("role", "status");
   checking.innerHTML = `<section class="card auth-card">
-    <div class="brand" aria-label="ADHD planner"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner</span></div>
+    <div class="brand" aria-label="ADHD planner 2027"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner 2027</span></div>
     <h1>Checking your login…</h1>
     <p class="muted">If you logged in on this device before, you go straight in — no password needed.</p>
   </section>`;

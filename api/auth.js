@@ -1,4 +1,4 @@
-// ADHD planner user accounts — Vercel serverless function.
+// ADHD planner 2027 user accounts — Vercel serverless function.
 //
 // Only credentials live in the database: email, optional name, and a salted
 // scrypt password hash. Budget data is NEVER stored here; it stays in the

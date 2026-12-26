@@ -1,4 +1,4 @@
-// PayClear short share links — Vercel serverless function.
+// ADHD planner 2027 short share links — Vercel serverless function.
 //
 // POST { data: "1.<compressed>.<checksum>" }  -> { id, expiresInDays }
 // GET  ?id=AbCd1234                            -> { data }
@@ -14,7 +14,7 @@
 //
 // Snapshots expire after 30 days. The payload is the same compressed,
 // sensitive-fields-stripped snapshot the long link carries: budget numbers
-// only, no bank details (PayClear never holds any).
+// only, no bank details (ADHD planner 2027 never holds any).
 
 const crypto = require("crypto");
 

@@ -1,4 +1,4 @@
-// Build the offline copy of ADHD planner. No dependencies; run with:
+// Build the offline copy of ADHD planner 2027. No dependencies; run with:
 //   node tools/build-offline.mjs
 // Produces:
 //   dist-offline/ADHD-planner.html        single self-contained file (double-click to open)
@@ -39,7 +39,7 @@ const head = html.split("</head>")[0];
 if (/<link[^>]+href="(?!data:)[^"]*"/.test(head) || /<script[^>]+src=/.test(html)) {
   throw new Error("offline HTML still references an external file");
 }
-html = html.replace(/<title>[^<]*<\/title>/, "<title>ADHD planner (offline) — safe to spend today</title>");
+html = html.replace(/<title>[^<]*<\/title>/, "<title>ADHD planner 2027 (offline) — safe to spend today</title>");
 
 mkdirSync(join(root, "dist-offline"), { recursive: true });
 mkdirSync(join(root, "offline"), { recursive: true });

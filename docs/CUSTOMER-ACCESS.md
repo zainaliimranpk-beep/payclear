@@ -1,7 +1,7 @@
 App: https://adhdplanner-app.vercel.app
 Demo: https://adhdplanner-demo.vercel.app/?demo=1
 
-# ADHD planner customer access — accounts, demo, personal links, share access and offline copies
+# ADHD planner 2027 customer access — accounts, demo, personal links, share access and offline copies
 
 This note is for the seller. It explains, honestly, what each customer gets
 and what the limits are, so the Etsy listing can promise exactly what the
@@ -82,7 +82,7 @@ domains are refused at sign-up.
 ## Share access (give any person access to a budget)
 
 Any user can give any other person — partner, family, friend — access to
-see and analyse their budget, **without sharing bank details** (ADHD planner
+see and analyse their budget, **without sharing bank details** (ADHD planner 2027
 has no bank connection, so there are no bank details to share).
 **More > Share access & backup > Share access.** Two link types:
 
@@ -101,7 +101,7 @@ How it works, honestly:
 
 - The recipient opens either link and chooses **View it** — the snapshot
   loads into its own separate space on their device, so their own numbers
-  are never overwritten — or **Copy into my ADHD planner** (with a warning
+  are never overwritten — or **Copy into my ADHD planner 2027** (with a warning
   that it replaces that space), or **Dismiss**. A damaged or truncated
   link shows a kind error and changes nothing (a checksum catches it).
 - In the shared space they can browse every page. Edits there stay on
@@ -140,7 +140,7 @@ short links work immediately; no code change needed.
 
 There is **no shared database of customer entries**. The database
 holds only account credentials (email + hashed password) and sessions.
-ADHD planner stores entries in the customer's own browser (IndexedDB,
+ADHD planner 2027 stores entries in the customer's own browser (IndexedDB,
 with a localStorage fallback) on their own device, in a per-account
 space. Budget data is never uploaded — the single exception is a
 short share link a customer creates on purpose, which stores that one

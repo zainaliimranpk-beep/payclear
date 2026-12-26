@@ -1492,7 +1492,7 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   // Auth/share/demo wiring present.
   for (const needle of ["/api/auth", "/api/share", "recoveryCode", "Forgot password", "Create short link",
     "Create private long link", "Open preview", "DEMO_CHANGE_LIMIT", "Continue without account",
-    "auth-email-hint", "aria-invalid", "Did you mean", "disposable_email", "ADHD planner",
+    "auth-email-hint", "aria-invalid", "Did you mean", "disposable_email", "ADHD planner 2027",
     "emailTypoHint", "emailTypoGate", "typoGateState", "Keep ${emailCheck.email} and continue",
     "Creating your account"])
     ok(appJs.includes(needle), `app wiring contains "${needle}"`);
@@ -1509,8 +1509,8 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   ok(/payclear-v\d+/.test(swJs), "SW cache versioned");
   // Manifest valid + icons exist.
   const manifest = JSON.parse(read("manifest.webmanifest"));
-  eq(manifest.name, "ADHD planner", "manifest name");
-  eq(manifest.short_name, "ADHD planner", "manifest short_name");
+  eq(manifest.name, "ADHD planner 2027", "manifest name");
+  eq(manifest.short_name, "ADHD planner 2027", "manifest short_name");
   eq(manifest.display, "standalone", "manifest standalone");
   for (const icon of manifest.icons) ok(existsSync(root + icon.src), `manifest icon exists ${icon.src}`);
   ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length === 3, "manifest shortcuts");

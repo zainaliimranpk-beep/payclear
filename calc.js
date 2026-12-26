@@ -1,4 +1,4 @@
-// ADHD planner core logic. Pure functions, shared by the app and the tests.
+// ADHD planner 2027 core logic. Pure functions, shared by the app and the tests.
 // All money is integer minor units (e.g. 3750 = 37.50).
 
 export const ETSY_LINK = ""; // Seller: set the real Etsy shop link here. No placeholder URL is invented, and buyers never see an admin field for it.
@@ -427,7 +427,7 @@ export function parseBackup(text) {
   const data = JSON.parse(text);
   const state = data && data.state ? data.state : data;
   if (!state || typeof state !== "object" || !state.account || !state.settings) {
-    throw new Error("This file does not look like a ADHD planner backup.");
+    throw new Error("This file does not look like a ADHD planner 2027 backup.");
   }
   const base = defaultState();
   return {
@@ -455,7 +455,7 @@ export function billsToICS(state, currency = "USD") {
   const icsText = (v) => String(v ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;")
     .replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ADHD planner//Bills//EN"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ADHD planner 2027//Bills//EN"];
   for (const bill of state.bills.filter((b) => !b.paid)) {
     const day = bill.dueDate.replace(/-/g, "");
     lines.push(
@@ -464,7 +464,7 @@ export function billsToICS(state, currency = "USD") {
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${day}`,
       `SUMMARY:Bill due: ${icsText(bill.name)} (${formatMoney(bill.amountMinor, currency)})`,
-      "DESCRIPTION:Reminder from ADHD planner. Your data stays on your device.",
+      "DESCRIPTION:Reminder from ADHD planner 2027. Your data stays on your device.",
       "BEGIN:VALARM",
       "TRIGGER:-P1D",
       "ACTION:DISPLAY",
@@ -1198,7 +1198,7 @@ export function sharedBackUrl(baseUrl, fromDemo) {
 }
 
 /* ---------- accounts: credentials in DB, budget data stays local ----------
-   Online, ADHD planner asks for an account (email + password). Only those
+   Online, ADHD planner 2027 asks for an account (email + password). Only those
    credentials are stored on the server (password hashed). The budget
    itself stays in the user's private local JSON/IndexedDB on their
    device, in a space derived from their account so two accounts on one
@@ -1576,7 +1576,7 @@ function stripSensitive(value) {
 }
 
 // The state that goes into a share link: normalized, demo flag off, and
-// anything sensitive-looking removed. ADHD planner never holds bank details,
+// anything sensitive-looking removed. ADHD planner 2027 never holds bank details,
 // but strip defensively so a share can never carry them.
 export function shareableState(state) {
   const clean = parseBackup(JSON.stringify({ state: stripSensitive(state) }));
@@ -1742,7 +1742,7 @@ export function shareSummaryText(state, today = todayISO()) {
   const debt = debtSummary(state);
   const name = (state.settings.name || "").trim();
   const lines = [
-    `My ADHD planner budget${name ? ` (${name})` : ""} — ${today}`,
+    `My ADHD planner 2027 budget${name ? ` (${name})` : ""} — ${today}`,
     r.isNegative
       ? `Safe to spend until payday: short by ${fmt(r.shortfallMinor)} (needs a look together)`
       : `Safe to spend until payday: ${fmt(r.safeMinor)} (about ${fmt(r.perDayMinor)} a day, ${r.days} days)`,
@@ -1754,7 +1754,7 @@ export function shareSummaryText(state, today = todayISO()) {
     debt.totalMinor > 0
       ? `Debt: ${fmt(debt.totalMinor)} left, minimums ${fmt(debt.minimumsMinor)} a month`
       : "Debt: none",
-    "Shared from ADHD planner. Budget numbers only — no bank details.",
+    "Shared from ADHD planner 2027. Budget numbers only — no bank details.",
   ];
   return lines.join("\n");
 }
