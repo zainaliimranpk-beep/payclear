@@ -55,12 +55,17 @@ domains are refused at sign-up.
    Put this link in the Etsy listing so shoppers can try before buying.
    It opens sample numbers in its own separate demo space (it never touches
    a visitor's real data), clearly labelled as a demo, with **15 free
-   changes**. Every real edit counts: adding, editing or deleting entries, bills,
-   goals and categories. View-only actions are free (switching pages,
-   Actual/Budgeted, calendar dates, themes, creating/copying a share link). The banner always shows how
-   many free changes are left. At zero, editing pauses with a kind message
-   and a button to the Etsy shop (set the real link in Settings or
-   `ETSY_LINK` in `calc.js`); looking around stays free. Resetting the demo
+   changes**. Only navbar/section navigation is free. Every other
+   button/toggle click counts once: Actual/Budgeted,
+   calendar dates, colour palette, light/dark/system, share-link buttons,
+   open/save/cancel, Undo and Reset included. Typing and scrolling are
+   free. The banner always shows how many free changes are left. At zero,
+   all non-navbar controls are disabled (aria-disabled, so they stay
+   focusable and trying one explains why), navbar/section navigation still lets
+   visitors view sections, and a popup says: "You have reached the free
+   limit. Kindly purchase from our store to access all features and the
+   whole app." with a purchase button if `ETSY_LINK` is set in `calc.js`
+   (otherwise the plain message and a close button). Resetting the demo
    sample numbers does **not** refill the 15 changes. For your own testing,
    `?demo=1&reset=1` refills them.
 

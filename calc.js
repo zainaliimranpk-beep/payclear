@@ -1110,8 +1110,34 @@ export function transactionStats(transactions) {
 }
 
 /* ---------- v4: demo change limit + per-customer spaces ---------- */
-// Demo mode gives this many free changes, then editing pauses (viewing still works).
+// Demo mode gives this many free changes. Only main-navbar section
+// navigation is free; every other trusted button/toggle/control click
+// counts once (including colour palette and light/dark/system).
 export const DEMO_CHANGE_LIMIT = 15;
+export const DEMO_LIMIT_MESSAGE =
+  "You have reached the free limit. Kindly purchase from our store to access all features and the whole app.";
+export const DEMO_COUNTED_CONTROL_KINDS = [
+  "button", "link", "summary", "select", "toggle", "range", "color", "file",
+];
+
+// Pure click decision used by app.js and tests. Typing, scrolling and
+// plain text/background clicks are free; programmatic clicks are ignored.
+export function demoControlDecision({
+  demo = false, used = 0, trusted = true, kind = "none",
+  inMainNav = false, inLimitPopup = false, isSkipLink = false,
+} = {}) {
+  if (!demo || !trusted) return "ignore";
+  if (inMainNav || inLimitPopup || isSkipLink) return "free";
+  if (!DEMO_COUNTED_CONTROL_KINDS.includes(kind)) return "free";
+  return canDemoChange(used) ? "count" : "block";
+}
+
+// A label click and the synthetic click it sends to its checkbox are one
+// user action. Separate clicks (including a real double-click) count each.
+export function isDuplicateDemoClick(last, controlId, at) {
+  return Boolean(last && controlId && last.controlId === controlId &&
+    Number.isFinite(at) && Math.abs(at - last.at) <= 10);
+}
 
 export function parseDemoUsed(raw) {
   const n = Number(raw);

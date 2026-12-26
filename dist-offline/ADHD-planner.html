@@ -116,6 +116,12 @@ body {
 .btn-big { width: 100%; min-height: 4rem; font-size: 1.25rem; border-radius: 1.25rem; }
 .btn-block { width: 100%; }
 .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+/* Demo limit: aria-disabled (not the disabled attribute) so controls stay
+   focusable and trying one can explain the limit instead of going silent. */
+.demo-disabled, [aria-disabled="true"].demo-disabled {
+  opacity: 0.45; cursor: not-allowed; filter: saturate(0.55);
+}
+.demo-disabled:active { transform: none; }
 .link-btn { background: none; border: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0.6rem; min-height: 2.75rem; text-decoration: underline; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.7rem 0; border-bottom: 1px dashed var(--border); }
@@ -2006,8 +2012,34 @@ function transactionStats(transactions) {
 }
 
 /* ---------- v4: demo change limit + per-customer spaces ---------- */
-// Demo mode gives this many free changes, then editing pauses (viewing still works).
+// Demo mode gives this many free changes. Only main-navbar section
+// navigation is free; every other trusted button/toggle/control click
+// counts once (including colour palette and light/dark/system).
 const DEMO_CHANGE_LIMIT = 15;
+const DEMO_LIMIT_MESSAGE =
+  "You have reached the free limit. Kindly purchase from our store to access all features and the whole app.";
+const DEMO_COUNTED_CONTROL_KINDS = [
+  "button", "link", "summary", "select", "toggle", "range", "color", "file",
+];
+
+// Pure click decision used by app.js and tests. Typing, scrolling and
+// plain text/background clicks are free; programmatic clicks are ignored.
+function demoControlDecision({
+  demo = false, used = 0, trusted = true, kind = "none",
+  inMainNav = false, inLimitPopup = false, isSkipLink = false,
+} = {}) {
+  if (!demo || !trusted) return "ignore";
+  if (inMainNav || inLimitPopup || isSkipLink) return "free";
+  if (!DEMO_COUNTED_CONTROL_KINDS.includes(kind)) return "free";
+  return canDemoChange(used) ? "count" : "block";
+}
+
+// A label click and the synthetic click it sends to its checkbox are one
+// user action. Separate clicks (including a real double-click) count each.
+function isDuplicateDemoClick(last, controlId, at) {
+  return Boolean(last && controlId && last.controlId === controlId &&
+    Number.isFinite(at) && Math.abs(at - last.at) <= 10);
+}
 
 function parseDemoUsed(raw) {
   const n = Number(raw);
@@ -2760,12 +2792,12 @@ let lastSafeAnnounced = null;
 let viewMonth = todayISO().slice(0, 7);
 let viewYear = new Date().getFullYear();
 let calendarMonth = todayISO().slice(0, 7);
-let selectedCalendarDate = todayISO(); // view-only: selecting a day is free in demo
+let selectedCalendarDate = todayISO(); // selecting a day is a counted demo click
 let historyMonth = "all";
 let expandedCategory = null;
-let envelopeMode = "actual"; // view-only: never saved, never spends a demo change
+let envelopeMode = "actual"; // Actual/Budgeted toggle counts in demo
 let pendingShare = null; // decoded #share= snapshot waiting for the recipient's choice
-let shareLinkValue = ""; // generated private long link (view-only, free in demo)
+let shareLinkValue = ""; // generated private long link (button counts in demo)
 let shortShareLinkValue = ""; // generated short link via /api/share, if configured
 let shareNote = ""; // plain note when short link fell back to the long link
 const IS_SHARED_SPACE = Boolean(REQUESTED_SPACE_ID && REQUESTED_SPACE_ID.startsWith("shared-"));
@@ -2838,6 +2870,7 @@ function showToast(msg, withUndo = true) {
   announce(msg);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast.hidden = true; }, 9000);
+  applyDemoLimitState(toast);
   const undoBtn = $("#toast-undo");
   if (undoBtn) undoBtn.addEventListener("click", async () => {
     const prev = undoStack.pop();
@@ -2852,33 +2885,228 @@ function etsyUrl() {
   return (ETSY_LINK || "").trim();
 }
 
-function openDemoLimit() {
-  const url = etsyUrl();
-  openSheet("You have used your free demo changes", `
-    <p>Thanks for exploring. The demo includes ${DEMO_CHANGE_LIMIT} free changes, and you have used them all.
-    You can keep looking around as much as you like.</p>
-    <p>The full version has no limit, and your numbers live only in your own browser,
-    in your own personal space. Nobody else can see them.</p>
-    ${url
-      ? `<p><a class="btn btn-big" style="text-align:center;text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version on Etsy</a></p>`
-      : `<p><strong>Get the full version on Etsy</strong> to keep going without limits.</p>`}
-    <button type="button" class="btn btn-soft btn-block" data-action="close-sheet">Keep looking around</button>`);
-}
+/* ---------- demo click counting ----------
+   Only main-navbar section navigation is free. Every other trusted click
+   on a button, link, summary, select or toggle/control counts once —
+   including Appearance colour palette and light/dark/system, in-page
+   sub-navigation, view switches, open/save/cancel, Undo and Reset.
+   Typing in text fields, scrolling and plain background clicks are free.
+   At zero, every non-navbar control is aria-disabled (still focusable so
+   keyboard/screen-reader users can reach it and hear the limit popup);
+   the popup's purchase/close controls and the skip link stay usable. */
+const DEMO_CONTROL_SELECTOR =
+  'button, a[href], summary, select, [role="button"], [role="switch"], ' +
+  'input[type="checkbox"], input[type="radio"], input[type="button"], ' +
+  'input[type="submit"], input[type="reset"], input[type="file"], ' +
+  'input[type="color"], input[type="range"], input[type="image"]';
+let demoActionCredit = false; // the counted click that may finish its action
+let lastDemoClick = null;
+let demoLimitPopupTimer = null;
+const demoCountedControls = new WeakSet(); // click already counted; its change/submit is the same action
+const demoControlValues = new WeakMap(); // last allowed value, to revert blocked keyboard changes
 
-// Spend one demo change. Returns false (and explains kindly) when none are left.
+function demoControlKind(control) {
+  if (!control) return "none";
+  const tag = (control.tagName || "").toLowerCase();
+  if (tag === "button" || control.getAttribute?.("role") === "button") return "button";
+  if (tag === "a") return "link";
+  if (tag === "summary") return "summary";
+  if (tag === "select") return "select";
+  if (tag === "input") {
+    const type = (control.type || "").toLowerCase();
+    if (type === "checkbox" || type === "radio") return "toggle";
+    if (["button", "submit", "reset", "image"].includes(type)) return "button";
+    if (["range", "color", "file"].includes(type)) return type;
+  }
+  if (control.getAttribute?.("role") === "switch") return "toggle";
+  return "none";
+}
+function findDemoControl(target) {
+  if (!target || typeof target.closest !== "function") return null;
+  const direct = target.closest(DEMO_CONTROL_SELECTOR);
+  if (direct) return direct;
+  const label = target.closest("label");
+  const labelled = label?.control ||
+    (label?.htmlFor ? document.getElementById(label.htmlFor) : null);
+  return demoControlKind(labelled) === "none" ? null : labelled;
+}
+function isMainNavControl(control) {
+  // Main navbar (sidebar/bottom bar) plus the in-page section subnav/menu
+  // cards: on phones those are the only way to reach each section, so they
+  // stay free/enabled for viewing. Everything else counts.
+  if (control?.dataset?.action === "goto-view" ||
+      control?.dataset?.action === "goto-section") return true;
+  return Boolean(control?.closest(".sidebar-nav, .tab-bar") &&
+    (control.hasAttribute("data-view") ||
+     control.dataset?.action === "toggle-side-group"));
+}
+function isDemoLimitControl(control) {
+  const sheet = document.getElementById("sheet");
+  return Boolean(sheet?.dataset.demoLimit === "1" && control?.closest("#sheet"));
+}
+function demoDecisionFor(control, trusted = true) {
+  return demoControlDecision({
+    demo: Boolean(state.settings.demo), used: demoUsed, trusted,
+    kind: demoControlKind(control),
+    inMainNav: isMainNavControl(control),
+    inLimitPopup: isDemoLimitControl(control),
+    isSkipLink: Boolean(control?.classList?.contains("skip-link")),
+  });
+}
+function renderDemoBanner() {
+  const demoBanner = document.getElementById("demo-banner");
+  if (!demoBanner) return;
+  demoBanner.hidden = !state.settings.demo;
+  if (!state.settings.demo) return;
+  const left = demoChangesLeft(demoUsed);
+  const url = etsyUrl();
+  demoBanner.innerHTML = left > 0
+    ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Navbar/section navigation is free; other button/toggle clicks count. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
+       <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
+       <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
+       <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
+    : `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · free changes used up. Navbar/section navigation is still free to view; other buttons are disabled. Resetting does not refill changes.</span>
+       <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
+       <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
+       <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`;
+}
+function applyDemoLimitState(root = document) {
+  const limited = Boolean(state.settings.demo && !canDemoChange(demoUsed));
+  root.querySelectorAll?.(DEMO_CONTROL_SELECTOR).forEach((control) => {
+    const exempt = isMainNavControl(control) || isDemoLimitControl(control) ||
+      control.classList?.contains("skip-link");
+    if (limited && !exempt) {
+      control.setAttribute("aria-disabled", "true");
+      control.dataset.demoDisabled = "1";
+      control.classList.add("demo-disabled");
+    } else if (control.dataset.demoDisabled === "1") {
+      control.removeAttribute("aria-disabled");
+      delete control.dataset.demoDisabled;
+      control.classList.remove("demo-disabled");
+    }
+  });
+}
+function openDemoLimit() {
+  const sheet = document.getElementById("sheet");
+  if (sheet?.open && sheet.dataset.demoLimit === "1") return;
+  const url = etsyUrl();
+  openSheet("Free limit reached", `
+    <p>${esc(DEMO_LIMIT_MESSAGE)}</p>
+    <p class="muted">You can still use the navbar to view every section.</p>
+    ${url
+      ? `<p><a class="btn btn-big" style="text-align:center;text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Purchase from our store</a></p>`
+      : ""}
+    <button type="button" class="btn btn-soft btn-block" data-action="close-sheet">Keep looking around</button>`);
+  sheet.dataset.demoLimit = "1";
+  applyDemoLimitState();
+  announce(DEMO_LIMIT_MESSAGE);
+  sheet.querySelector("a[href], [data-action='close-sheet']")?.focus();
+}
+function scheduleDemoLimitPopup() {
+  clearTimeout(demoLimitPopupTimer);
+  // Let the 15th click finish its own action first, then show the popup.
+  demoLimitPopupTimer = setTimeout(() => {
+    if (state.settings.demo && !canDemoChange(demoUsed)) openDemoLimit();
+  }, 0);
+}
+// Spend one demo change for a counted interaction. Returns false at zero.
 function consumeDemoChange() {
   if (!state.settings.demo) return true;
-  if (!canDemoChange(demoUsed)) { openDemoLimit(); render(); return false; }
+  if (!canDemoChange(demoUsed)) { openDemoLimit(); return false; }
   demoUsed = nextDemoUsed(demoUsed);
   persistDemoUsed();
+  demoActionCredit = true;
+  renderDemoBanner();
+  applyDemoLimitState();
+  if (!canDemoChange(demoUsed)) scheduleDemoLimitPopup();
   return true;
 }
+function blockDemoEvent(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  e.stopImmediatePropagation?.();
+  openDemoLimit();
+}
+// Capture phase, before every app handler: count or block the click.
+document.addEventListener("click", (e) => {
+  const control = findDemoControl(e.target);
+  if (!control) return;
+  const decision = demoDecisionFor(control, e.isTrusted);
+  if (decision === "ignore" || decision === "free") return;
+  const controlId = control.id || control.dataset?.action || control.textContent?.trim() || demoControlKind(control);
+  if (isDuplicateDemoClick(lastDemoClick, controlId, e.timeStamp)) {
+    // Label + its checkbox synthetic click: one user action, already counted.
+    if (decision === "block") blockDemoEvent(e);
+    return;
+  }
+  lastDemoClick = { controlId, at: e.timeStamp };
+  if (decision === "block") { blockDemoEvent(e); return; }
+  demoCountedControls.add(control);
+  consumeDemoChange();
+}, true);
+// At zero, stop the press itself so selects/summaries/links never open.
+document.addEventListener("pointerdown", (e) => {
+  if (!e.isTrusted || !state.settings.demo || canDemoChange(demoUsed)) return;
+  const control = findDemoControl(e.target);
+  if (control && demoDecisionFor(control, true) === "block") blockDemoEvent(e);
+}, true);
+function rememberDemoControlValue(control) {
+  if (!control) return;
+  demoControlValues.set(control, control.type === "checkbox" || control.type === "radio"
+    ? control.checked : control.value);
+}
+document.addEventListener("focusin", (e) => rememberDemoControlValue(findDemoControl(e.target)), true);
+// Keyboard-driven select/range/colour/file/toggle changes have no counted
+// click; count them here. A change following its counted click is free.
+function guardDemoControlChange(e) {
+  if (!e.isTrusted || !state.settings.demo) return;
+  const control = findDemoControl(e.target);
+  const kind = demoControlKind(control);
+  if (!["select", "toggle", "range", "color", "file"].includes(kind)) return;
+  if (demoDecisionFor(control, true) === "free") return;
+  if (demoCountedControls.has(control)) {
+    if (e.type === "change") demoCountedControls.delete(control);
+    rememberDemoControlValue(control);
+    return;
+  }
+  if (e.type === "input" && kind !== "range" && kind !== "color") return;
+  if (!canDemoChange(demoUsed)) {
+    const previous = demoControlValues.get(control);
+    if (control.type === "checkbox" || control.type === "radio") control.checked = Boolean(previous);
+    else if (control.type === "file") control.value = "";
+    else if (previous !== undefined) control.value = previous;
+    blockDemoEvent(e);
+    return;
+  }
+  // Only an input stream (range/colour drag) needs the marker until its
+  // closing change; a change counted here must not make the next one free.
+  if (e.type === "input") demoCountedControls.add(control);
+  consumeDemoChange();
+  rememberDemoControlValue(control);
+}
+document.addEventListener("change", guardDemoControlChange, true);
+document.addEventListener("input", guardDemoControlChange, true);
+// Enter-key form submits have no counted submit-button click; count/block.
+document.addEventListener("submit", (e) => {
+  if (!e.isTrusted || !state.settings.demo) return;
+  const submitter = e.submitter || null;
+  if (submitter && demoCountedControls.has(submitter)) {
+    demoCountedControls.delete(submitter);
+    return;
+  }
+  if (!canDemoChange(demoUsed)) { blockDemoEvent(e); return; }
+  consumeDemoChange();
+}, true);
 
-// Every change goes through here, so Undo always works and the demo limit
-// cannot be slipped past. Pass { free: true } only for entering/leaving/resetting
-// the demo itself; the counter is kept separately and reset does not refill it.
+// Mutations no longer spend a change themselves — the initiating click
+// already did. The credit lets the 15th click finish; an uncounted
+// mutation at zero is blocked instead of slipping past.
 async function mutate(msg, fn, celebrationMsg = null, opts = {}) {
-  if (!opts.free && !consumeDemoChange()) return false;
+  if (state.settings.demo && !opts.free && !canDemoChange(demoUsed) && !demoActionCredit) {
+    openDemoLimit();
+    return false;
+  }
+  demoActionCredit = false;
   undoStack.push(clone(state));
   if (undoStack.length > 30) undoStack.shift();
   fn(state);
@@ -2924,7 +3152,7 @@ const catLabel = (c) => `${c.icon || "●"} ${c.name}`;
 /* ---------- declutter: collapsible sections ---------- */
 // Secondary sections live in closed-by-default expanders so each page leads
 // with what matters. Open state survives re-renders; sidebar shortcuts open
-// the section they jump to. Opening/closing is view-only (free in demo).
+// the section they jump to. Opening/closing a fold counts in demo.
 const openFolds = new Set();
 const closedFolds = new Set();
 function foldOpen(id, title, hint = "", defaultOpen = false, card = true) {
@@ -3080,11 +3308,17 @@ function openSheet(title, html) {
   $("#sheet-title").textContent = title;
   $("#sheet-body").innerHTML = html;
   const sheet = $("#sheet");
+  delete sheet.dataset.demoLimit;
   if (!sheet.open) sheet.showModal();
+  applyDemoLimitState(sheet);
   const first = sheet.querySelector("input, select, button:not(.icon-btn)");
   if (first) first.focus();
 }
-function closeSheet() { const s = $("#sheet"); if (s.open) s.close(); }
+function closeSheet() {
+  const s = $("#sheet");
+  delete s.dataset.demoLimit;
+  if (s.open) s.close();
+}
 
 
 function trackContext(type, targetId) {
@@ -4481,7 +4715,7 @@ function renderAppearance() {
   return `<section class="card" id="appearance-card" aria-label="Appearance">
     <h2>Appearance</h2>
     <p class="muted">Pick a colour theme — it changes straight away, in light and dark.
-    Current theme: <strong>${esc(current.label)}</strong>.${state.settings.demo ? " Trying themes is free in the demo." : ""}</p>
+    Current theme: <strong>${esc(current.label)}</strong>.${state.settings.demo ? " In the demo, each colour or light/dark click counts as one free change." : ""}</p>
     <div class="appearance-full">
     ${themeSwatches()}
     <p class="hint">${Object.values(COLOR_THEMES).map((th) => esc(th.label)).join(" · ")}</p>
@@ -4806,7 +5040,7 @@ function renderMore() {
 
     ${foldOpen("demo-card", "Demo", "Sample numbers and the shareable demo link")}
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
-      Clearly labelled, easy to reset. Resetting the sample numbers does not refill free changes.</p>
+      Navbar/section navigation is free to view; every other button/toggle click counts, including themes and light/dark. Resetting the sample numbers does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
       <input id="demo-link-input" type="text" readonly value="${esc(DEMO_URL)}">
       <div class="stack" style="margin-top:.6rem">
@@ -4879,20 +5113,7 @@ function render() {
          <button type="button" class="btn btn-small" data-action="apply-update">Refresh to update</button>`
       : `<span>You are offline. ADHD planner 2027 still works, and your data stays here.</span>`;
   }
-  const demoBanner = $("#demo-banner");
-  demoBanner.hidden = !state.settings.demo;
-  if (state.settings.demo) {
-    const left = demoChangesLeft(demoUsed);
-    const url = etsyUrl();
-    demoBanner.innerHTML = left > 0
-      ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
-         <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
-         <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
-         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
-      : `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · free changes used up. Looking around is still free; resetting does not refill changes.</span>
-         <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
-         <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`;
-  }
+  renderDemoBanner();
 
   const shareBanner = $("#share-banner");
   if (shareBanner) {
@@ -4940,6 +5161,7 @@ function render() {
   renderToday(); renderPlan(); renderGoals(); renderMore();
   applyView();
   bindForms();
+  applyDemoLimitState();
 }
 
 /* ---------- actions ---------- */
@@ -5037,7 +5259,7 @@ document.addEventListener("click", async (e) => {
     }
   }
   else if (action === "generate-share-link") {
-    // View-only: free in demo, nothing saved, demo counter untouched.
+    // Button click already counted in demo; nothing saved by generating.
     shareNote = "";
     shareLinkValue = shareLink(window.location.href, state);
     render();
@@ -5046,7 +5268,7 @@ document.addEventListener("click", async (e) => {
       : "Private link ready. Only send it to someone you trust.", false);
   }
   else if (action === "generate-short-share-link") {
-    // View-only: free in demo. Stores the snapshot via /api/share for
+    // Button click already counted in demo. Stores the snapshot via /api/share for
     // 30 days; falls back to the private long link when the backend is
     // not configured, offline, or this is the offline file copy.
     shareNote = "";
@@ -5200,7 +5422,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "cal-shift") { calendarMonth = shiftMonth(calendarMonth, Number(value)); render(); }
   else if (action === "cal-today") { calendarMonth = todayISO().slice(0, 7); selectedCalendarDate = todayISO(); render(); }
   else if (action === "cal-select") {
-    // View-only selection: free in demo, no undo entry, nothing saved.
+    // Counted demo click; no undo entry, nothing saved.
     selectedCalendarDate = value;
     calendarMonth = value.slice(0, 7);
     render();
@@ -5219,7 +5441,7 @@ document.addEventListener("click", async (e) => {
       (s) => setCalendarEventDone(s, id, !ev?.done));
   }
   else if (action === "envelope-mode") {
-    // View-only switch: free in demo, no undo entry, nothing saved.
+    // Counted demo toggle; no undo entry, nothing saved.
     envelopeMode = value === "budgeted" ? "budgeted" : "actual";
     render();
     announce(envelopeMode === "actual" ? "Showing actual spending." : "Showing budgeted amounts.");
@@ -5255,7 +5477,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "edit-debt") openEditDebt(id);
   else if (action === "track-debt") openTrack("debt", { targetId: id });
   else if (action === "color-theme") {
-    // Appearance is view-only: free in demo, no undo entry.
+    // Appearance click already counted in demo; no undo entry.
     state.settings.colorTheme = value;
     await save(); render();
     announce(`Theme: ${COLOR_THEMES[value]?.label || value}.`);
@@ -5487,7 +5709,7 @@ function bindForms() {
       }
     }); });
 
-  // Instant accent preview in Appearance (view-only, free in demo).
+  // Instant accent preview; opening/changing the colour counts in demo.
   const customAccent = document.getElementById("set-custom-accent");
   if (customAccent) {
     customAccent.addEventListener("input", () => {
@@ -5522,8 +5744,8 @@ document.addEventListener("keydown", (e) => {
   // Shortcuts are Ctrl+key only (e.g. Ctrl+N); single keys do nothing.
   if ($("#sheet").open) return;
   const key = e.key.toLowerCase();
-  if (key === "n") { e.preventDefault(); openSpent(); }
-  else if (key === "i") { e.preventDefault(); openIncome(); }
+  if (key === "n") { e.preventDefault(); if (consumeDemoChange()) openSpent(); }
+  else if (key === "i") { e.preventDefault(); if (consumeDemoChange()) openIncome(); }
   else if (["1", "2", "3", "4"].includes(key)) {
     e.preventDefault();
     setView(["today", "plan-home", "goals-home", "more-home"][Number(key) - 1]);
@@ -5945,7 +6167,8 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
     rememberDemoShareOrigin(pendingShare.checksum);
   }
   render();
-  if (pendingShare) openShareSheet();
+  if (state.settings.demo && !canDemoChange(demoUsed) && !pendingShare && !shareError) openDemoLimit();
+  else if (pendingShare) openShareSheet();
   else if (shareError) {
     openSheet("That share link could not be opened",
       `<p>${esc(shareError.message)}</p>

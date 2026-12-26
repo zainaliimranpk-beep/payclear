@@ -938,6 +938,48 @@ for (const [used, left, can] of [[0,15,true],[14,1,true],[15,0,false],[99,0,fals
 eq(C.nextDemoUsed(0), 1, "nextDemoUsed increments");
 eq(C.nextDemoUsed(15), 15, "nextDemoUsed capped");
 {
+  // Click-based demo counting: only main navbar sections are free.
+  eq(C.DEMO_LIMIT_MESSAGE,
+    "You have reached the free limit. Kindly purchase from our store to access all features and the whole app.",
+    "demo limit popup exact message");
+  const decide = (over) => C.demoControlDecision({ demo: true, used: 0, trusted: true, kind: "button", ...over });
+  eq(decide({ inMainNav: true }), "free", "main navbar section click free");
+  eq(decide({ inMainNav: true, used: 15 }), "free", "main navbar still free at zero");
+  eq(decide({}), "count", "page button click counts");
+  eq(decide({ kind: "toggle" }), "count", "toggle click counts");
+  eq(decide({ kind: "summary" }), "count", "fold summary toggle counts");
+  eq(decide({ kind: "link" }), "count", "non-navbar link counts");
+  eq(decide({ kind: "select" }), "count", "select counts");
+  eq(decide({ kind: "range" }), "count", "range control counts");
+  eq(decide({ kind: "color" }), "count", "custom colour control counts");
+  eq(decide({ kind: "file" }), "count", "file control counts");
+  // Appearance palette + light/dark/system are ordinary buttons in app.js
+  // (data-action color-theme / theme-mode), so the button rule covers them;
+  // static checks below pin those actions to the counted path.
+  eq(decide({ used: 14 }), "count", "15th click still counts");
+  eq(decide({ used: 15 }), "block", "16th click blocked at zero");
+  eq(decide({ used: 15, kind: "toggle" }), "block", "toggle blocked at zero");
+  eq(decide({ used: 15, inLimitPopup: true }), "free", "limit popup close/purchase free");
+  eq(decide({ used: 15, isSkipLink: true }), "free", "skip link free at zero");
+  eq(decide({ kind: "text" }), "free", "typing/clicking text field free");
+  eq(decide({ kind: "none" }), "free", "background/scroll click free");
+  eq(decide({ trusted: false }), "ignore", "programmatic click ignored");
+  eq(C.demoControlDecision({ demo: false, used: 15, kind: "button" }), "ignore", "non-demo never counted");
+  // Nested elements resolve to one control in app.js (closest); the label +
+  // checkbox synthetic pair is deduped, a real double-click counts twice.
+  eq(C.isDuplicateDemoClick({ controlId: "recurring", at: 100 }, "recurring", 105), true,
+    "label+checkbox synthetic click deduped");
+  eq(C.isDuplicateDemoClick({ controlId: "pay-bill", at: 100 }, "pay-bill", 350), false,
+    "double-click second click counts again");
+  eq(C.isDuplicateDemoClick({ controlId: "a", at: 100 }, "b", 102), false,
+    "different controls never deduped");
+  let used = 0;
+  for (const at of [0, 300]) { // double-click on one button
+    if (decide({ used }) === "count") used = C.nextDemoUsed(used);
+  }
+  eq(used, 2, "double-click spends two changes");
+}
+{
   const demo = C.demoState(TODAY);
   eq(demo.settings.demo, true, "demo flag on");
   eq(demo.settings.name, "Alex", "demo name Alex");
@@ -1486,6 +1528,24 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   ok(styles.includes('aria-expanded="false"') && styles.includes("rotate(-90deg)"), "chevron rotates when collapsed");
   ok(appJs.includes("collapsedSideGroups"), "collapse state survives re-render");
   ok(appJs.includes("collapsedSideGroups.delete(VIEWS[view].tab)"), "current page group starts open");
+  // Demo click counting: capture guard, navbar-only exemption, disable-all
+  // at zero with aria-disabled, exact popup, palette/mode counted.
+  for (const needle of ["demoControlDecision", "isMainNavControl", ".sidebar-nav, .tab-bar",
+    'data-action="toggle-side-group"', "applyDemoLimitState", 'setAttribute("aria-disabled", "true")',
+    "demo-disabled", "DEMO_LIMIT_MESSAGE", "Purchase from our store",
+    'document.addEventListener("click"', 'document.addEventListener("pointerdown"',
+    'document.addEventListener("submit"', "guardDemoControlChange",
+    "Navbar/section navigation is free", "each colour or light/dark click counts",
+    '"goto-view"', '"goto-section"'])
+    ok(appJs.includes(needle), `demo guard wiring contains "${needle}"`);
+  ok(appJs.includes('data-action="color-theme"') && appJs.includes('data-action="theme-mode"'),
+    "palette and light/dark are counted button actions");
+  ok(!appJs.includes("Trying themes is free"), "theme-free wording removed");
+  ok(!appJs.includes("free in demo"), "no stale free-in-demo wording");
+  ok(styles.includes(".demo-disabled"), "demo disabled styling present");
+  ok(appJs.includes("persistDemoUsed()"), "demo counter persists");
+  ok(appJs.includes('URL_PARAMS.get("reset") === "1") { demoUsed = 0'),
+    "seller reset refills demo changes");
   // Themes wired through COLOR_THEMES (pink appears automatically).
   ok(appJs.includes("Object.entries(COLOR_THEMES)"), "swatches driven by COLOR_THEMES");
   ok(appJs.includes('data-action="color-theme"'), "theme swatch action wired");

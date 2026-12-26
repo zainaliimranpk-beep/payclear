@@ -106,6 +106,12 @@ body {
 .btn-big { width: 100%; min-height: 4rem; font-size: 1.25rem; border-radius: 1.25rem; }
 .btn-block { width: 100%; }
 .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+/* Demo limit: aria-disabled (not the disabled attribute) so controls stay
+   focusable and trying one can explain the limit instead of going silent. */
+.demo-disabled, [aria-disabled="true"].demo-disabled {
+  opacity: 0.45; cursor: not-allowed; filter: saturate(0.55);
+}
+.demo-disabled:active { transform: none; }
 .link-btn { background: none; border: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0.6rem; min-height: 2.75rem; text-decoration: underline; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.7rem 0; border-bottom: 1px dashed var(--border); }
