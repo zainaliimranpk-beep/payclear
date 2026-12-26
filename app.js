@@ -6,7 +6,7 @@ import {
   calendarMonthTotals, debtExtraSimulation, debtPayoffEstimate, debtSummary, demoChangesLeft, demoLink, DEMO_URL, APP_URL,
   debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
-  demoControlDecision, insights, isDuplicateDemoClick, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, parseDemoUsed, pauseCountdown, payBill,
+  demoControlDecision, demoUsedAtPageLoad, insights, isDuplicateDemoClick, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, canonicalAppRedirect, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
   recentCategoryIds, remainingToBudget, sortTransactions, requiredPerPeriod, rolledLimit, safeSharePercent, savingsPace, setCalendarEventDone, setupProgress, shiftMonth,
   decodeShare, encodeShare, isDemoShareOrigin, isValidShortShareId, sanitizeSpaceId, serializeBackup, shareLink, sharePreviewUrl, shareSummaryText, sharedBackUrl, shortShareLink, storageNames, todayISO, toMajor, toMinor, topCategories, trackEntry, transactionStats, transactionsToCSV,
@@ -58,12 +58,19 @@ function setSpace(spaceId) {
   DB_NAME = STORAGE.dbName;
   KEY_PREFIX = STORAGE.keyPrefix;
 }
-const DEMO_USED_KEY = `${KEY_PREFIX}demo-changes-used`;
-let demoUsed = 0;
-try { demoUsed = parseDemoUsed(localStorage.getItem(DEMO_USED_KEY)); } catch { demoUsed = 0; }
-function persistDemoUsed() {
-  try { localStorage.setItem(DEMO_USED_KEY, String(demoUsed)); } catch { /* private mode: counter lasts this visit */ }
-}
+// Demo changes are page-lifetime only: every fresh page load (first
+// open, reload, or a new tab) starts at the full 15 again, whoever
+// opens it. The counter is never read from or written to storage, so
+// a lower value from an earlier visit cannot carry over. Remove the
+// legacy persisted counter keys so stale values cannot confuse later
+// builds; the sample demo data itself is untouched.
+let demoUsed = demoUsedAtPageLoad();
+function resetDemoChanges() { demoUsed = demoUsedAtPageLoad(); }
+try {
+  for (const key of [`${KEY_PREFIX}demo-changes-used`,
+      "payclear:demo:demo-changes-used", "payclear:demo-changes-used"])
+    localStorage.removeItem(key);
+} catch { /* storage unavailable: in-memory counter still starts fresh */ }
 let personalSpaceId = null;
 try { personalSpaceId = sanitizeSpaceId(localStorage.getItem(`${KEY_PREFIX}personal-space-id`)); } catch { personalSpaceId = null; }
 function idb(dbName = DB_NAME) {
@@ -217,7 +224,9 @@ function etsyUrl() {
    including Appearance colour palette and light/dark/system, in-page
    sub-navigation, view switches, open/save/cancel, Undo and Reset.
    Typing in text fields, scrolling and plain background clicks are free.
-   At zero, every non-navbar control is aria-disabled (still focusable so
+   The counter lives only in this open page: reloading or opening the
+   demo in a new tab starts again at 15. At zero, every non-navbar
+   control is aria-disabled (still focusable so
    keyboard/screen-reader users can reach it and hear the limit popup);
    the popup's purchase/close controls and the skip link stay usable. */
 const DEMO_CONTROL_SELECTOR =
@@ -287,11 +296,11 @@ function renderDemoBanner() {
   const left = demoChangesLeft(demoUsed);
   const url = etsyUrl();
   demoBanner.innerHTML = left > 0
-    ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Navbar/section navigation is free; other button/toggle clicks count. Resetting does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
+    ? `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · ${left}/${DEMO_CHANGE_LIMIT} free changes left · sample numbers. Navbar/section navigation is free; other button/toggle clicks count. Every new page load starts again at 15; resetting sample numbers on this page does not refill changes.${url ? "" : " Get the full version on Etsy for unlimited use."}</span>
        <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
        <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
        <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`
-    : `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · free changes used up. Navbar/section navigation is still free to view; other buttons are disabled. Resetting does not refill changes.</span>
+    : `<span class="demo-banner-text"><strong>ADHD planner 2027 demo</strong> · free changes used up. Navbar/section navigation is still free to view; other buttons are disabled on this page. Reload or open the demo in a new tab to start again at 15.</span>
        <span class="demo-banner-actions">${url ? `<a class="btn btn-small" style="text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">Get the full version</a>` : ""}
        <button type="button" class="btn btn-small btn-soft" data-action="demo-reset">Reset</button>
        <button type="button" class="btn btn-small btn-ghost" data-action="demo-exit">My numbers</button></span>`;
@@ -340,13 +349,21 @@ function consumeDemoChange() {
   if (!state.settings.demo) return true;
   if (!canDemoChange(demoUsed)) { openDemoLimit(); return false; }
   demoUsed = nextDemoUsed(demoUsed);
-  persistDemoUsed();
   demoActionCredit = true;
   renderDemoBanner();
   applyDemoLimitState();
   if (!canDemoChange(demoUsed)) scheduleDemoLimitPopup();
   return true;
 }
+// Back/forward-cache restore is a fresh opening of the page even
+// though the script does not rerun: start the demo again at 15.
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !state.settings.demo) return;
+  clearTimeout(demoLimitPopupTimer);
+  resetDemoChanges();
+  if (document.getElementById("sheet")?.dataset.demoLimit === "1") closeSheet();
+  render();
+});
 function blockDemoEvent(e) {
   e.preventDefault();
   e.stopPropagation();
@@ -1227,6 +1244,7 @@ function openOnboarding() {
   });
   $("#ob-demo").addEventListener("click", async () => {
     closeSheet();
+    resetDemoChanges();
     await mutate("Demo loaded. Sample numbers only.", () => { state = demoState(); }, null, { free: true });
   });
 }
@@ -2366,7 +2384,7 @@ function renderMore() {
 
     ${foldOpen("demo-card", "Demo", "Sample numbers and the shareable demo link")}
       <p class="muted">Sample numbers to explore safely, with ${DEMO_CHANGE_LIMIT} free changes${state.settings.demo ? ` (${demoChangesLeft(demoUsed)} left)` : ""}.
-      Navbar/section navigation is free to view; every other button/toggle click counts, including themes and light/dark. Resetting the sample numbers does not refill free changes.</p>
+      Navbar/section navigation is free to view; every other button/toggle click counts, including themes and light/dark. Every new page load starts again at 15; resetting the sample numbers on this page does not refill free changes.</p>
       <label class="field" for="demo-link-input">Demo link (for sharing)</label>
       <input id="demo-link-input" type="text" readonly value="${esc(DEMO_URL)}">
       <div class="stack" style="margin-top:.6rem">
@@ -2555,7 +2573,7 @@ document.addEventListener("click", async (e) => {
   else if (action === "close-sheet") closeSheet();
   else if (action === "demo-reset") {
     const etsyLink = state.settings.etsyLink;
-    await mutate("Demo reset to the sample numbers. Free changes stay as they are.",
+    await mutate("Demo reset to the sample numbers. Free changes stay as they are on this page.",
       () => { state = demoState(); state.settings.etsyLink = etsyLink; }, null, { free: true });
   }
   else if (action === "demo-exit") {
@@ -2844,6 +2862,7 @@ document.addEventListener("click", async (e) => {
       window.open(DEMO_URL, "_blank", "noopener");
       showToast("Demo opened in a new tab. Your numbers here are untouched.", false);
     } else if (window.confirm("Load sample demo numbers? This replaces what is in this offline copy. Export a backup first if you want to keep your numbers.")) {
+      resetDemoChanges();
       state = demoState(); undoStack = []; await save(); setView("today"); render();
     }
   }
@@ -3440,8 +3459,8 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
     missedDays = Math.max(0, Math.round((new Date(todayISO()) - new Date(state.account.lastSeenAt)) / 86400000));
   }
   if (URL_PARAMS.get("demo") === "1") {
-    // Seller testing escape: ?demo=1&reset=1 refills the free changes.
-    if (URL_PARAMS.get("reset") === "1") { demoUsed = 0; persistDemoUsed(); }
+    // Every demo page load already starts at 15 (in-memory counter).
+    // ?demo=1&reset=1 additionally reseeds the sample numbers.
     if (!state.settings.demo || URL_PARAMS.get("reset") === "1") {
       const etsyLink = state.settings.etsyLink;
       state = demoState();
@@ -3493,8 +3512,7 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
     rememberDemoShareOrigin(pendingShare.checksum);
   }
   render();
-  if (state.settings.demo && !canDemoChange(demoUsed) && !pendingShare && !shareError) openDemoLimit();
-  else if (pendingShare) openShareSheet();
+  if (pendingShare) openShareSheet();
   else if (shareError) {
     openSheet("That share link could not be opened",
       `<p>${esc(shareError.message)}</p>

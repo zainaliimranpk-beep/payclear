@@ -1110,9 +1110,11 @@ export function transactionStats(transactions) {
 }
 
 /* ---------- v4: demo change limit + per-customer spaces ---------- */
-// Demo mode gives this many free changes. Only main-navbar section
-// navigation is free; every other trusted button/toggle/control click
-// counts once (including colour palette and light/dark/system).
+// Demo mode gives this many free changes on every fresh page load:
+// opening, reloading or opening a new tab always starts again at 15.
+// Within that open page, only main-navbar section navigation is free;
+// every other trusted button/toggle/control click counts once
+// (including colour palette and light/dark/system).
 export const DEMO_CHANGE_LIMIT = 15;
 export const DEMO_LIMIT_MESSAGE =
   "You have reached the free limit. Kindly purchase from our store to access all features and the whole app.";
@@ -1139,6 +1141,12 @@ export function isDuplicateDemoClick(last, controlId, at) {
     Number.isFinite(at) && Math.abs(at - last.at) <= 10);
 }
 
+// The counter is deliberately page-lifetime only (kept in memory by
+// app.js, never persisted), so a lower value from an earlier visit can
+// never carry into a new page load.
+export function demoUsedAtPageLoad() {
+  return 0;
+}
 export function parseDemoUsed(raw) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return 0;

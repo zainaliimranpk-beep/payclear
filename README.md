@@ -106,7 +106,9 @@ difference is labelled "untracked". No guilt.
 
 Add `?demo=1` to the site address — for example
 `https://YOUR-SITE/?demo=1` — to open the demo: sample numbers in their own
-separate space, clearly labelled, with **15 free changes**. Only navbar/section
+separate space, clearly labelled, with **15 free changes on every fresh
+page load** — first open, reload and each new tab all start again at 15,
+whoever opens it. Only navbar/section
 navigation is free; every other button/toggle click counts
 once, including view switches, colour palette and
 light/dark/system. Typing and scrolling are free. The banner shows how
@@ -114,8 +116,10 @@ many are left. At zero, all non-navbar controls are disabled, navbar/section
 navigation still lets visitors view sections, and a popup says: "You have
 reached the free limit. Kindly purchase from our store to access all
 features and the whole app." (with a purchase button if `ETSY_LINK` is
-set). Resetting the sample numbers does not refill the changes; the seller can
-refill for testing with `?demo=1&reset=1`. The full version is unlimited.
+set). Within one open page the counter only counts down; resetting the
+sample numbers there does not refill it. Reloading or opening a new tab
+starts again at 15. `?demo=1&reset=1` additionally reseeds the sample
+numbers. The full version is unlimited.
 More > Demo shows a copyable demo link.
 
 ## Accounts (online) — credentials only, budget stays local

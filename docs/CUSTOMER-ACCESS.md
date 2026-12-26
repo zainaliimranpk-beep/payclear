@@ -54,8 +54,10 @@ domains are refused at sign-up.
 1. **Demo link** — `https://YOUR-SITE/?demo=1`
    Put this link in the Etsy listing so shoppers can try before buying.
    It opens sample numbers in its own separate demo space (it never touches
-   a visitor's real data), clearly labelled as a demo, with **15 free
-   changes**. Only navbar/section navigation is free. Every other
+   visitor's real data), clearly labelled as a demo, with **15 free
+   changes on every fresh page load** — first open, reload and each new
+   tab all start again at 15, whoever opens it. Only navbar/section
+   navigation is free. Every other
    button/toggle click counts once: Actual/Budgeted,
    calendar dates, colour palette, light/dark/system, share-link buttons,
    open/save/cancel, Undo and Reset included. Typing and scrolling are
@@ -66,8 +68,9 @@ domains are refused at sign-up.
    limit. Kindly purchase from our store to access all features and the
    whole app." with a purchase button if `ETSY_LINK` is set in `calc.js`
    (otherwise the plain message and a close button). Resetting the demo
-   sample numbers does **not** refill the 15 changes. For your own testing,
-   `?demo=1&reset=1` refills them.
+   sample numbers on that page does **not** refill the 15 changes;
+   reloading or opening a new tab starts again at 15. `?demo=1&reset=1`
+   additionally reseeds the sample numbers.
 
 2. **Personal link (full version, online)** — `https://YOUR-SITE/?space=pc-…`
    Each buyer gets their own link with a unique space id. In the app,
@@ -164,9 +167,10 @@ the first customer's browser.
   new one. The app reminds customers to back up.
 - **Clearing browser site data erases the space.** Backups matter; the app
   says so in More > Your personal link.
-- **The 15-change demo limit is a soft, client-side gate.** It is stored in
-  the visitor's browser, like the sample planner it mirrors. A determined
-  person could clear site data or edit storage to get more demo changes.
+- **The 15-change demo limit is a soft, client-side gate.** By design it
+  is page-lifetime only: every fresh load, reload or new tab starts again
+  at 15, so it is a generous try-before-you-buy limit, not copy
+  protection.
   Accounts now exist for the full version online, but the demo itself
   is deliberately open. Price and describe it as a generous
   try-before-you-buy demo, not as copy protection.

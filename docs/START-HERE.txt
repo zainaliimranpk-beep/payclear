@@ -35,9 +35,10 @@ import the backup file.
 
 Demo and full version
 ---------------------
-The demo uses sample numbers and includes 15 free changes so you
-can try everything. Navbar/section navigation is free to view; other
-button/toggle clicks count. The full version has no limit: your own
+The demo uses sample numbers and includes 15 free changes every
+time you open it, so you can try everything. Reloading or opening a
+new tab starts again at 15. Navbar/section navigation is free to
+view; other button/toggle clicks count. The full version has no limit: your own
 personal link online, or this offline copy, is yours to use
 without limits.
 

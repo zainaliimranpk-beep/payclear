@@ -937,6 +937,12 @@ for (const [used, left, can] of [[0,15,true],[14,1,true],[15,0,false],[99,0,fals
   { eq(C.demoChangesLeft(used), left, `demoChangesLeft ${used}`); eq(C.canDemoChange(used), can, `canDemoChange ${used}`); }
 eq(C.nextDemoUsed(0), 1, "nextDemoUsed increments");
 eq(C.nextDemoUsed(15), 15, "nextDemoUsed capped");
+// Every fresh demo page load starts at 15 again, even if an earlier
+// visit used some/all changes; counting then applies within that page.
+eq(C.demoUsedAtPageLoad(), 0, "demo page load starts with none used");
+eq(C.demoChangesLeft(C.demoUsedAtPageLoad()), 15, "demo page load starts at 15 left");
+eq(C.demoChangesLeft(C.nextDemoUsed(C.demoUsedAtPageLoad())), 14,
+  "first counted click on the page leaves 14");
 {
   // Click-based demo counting: only main navbar sections are free.
   eq(C.DEMO_LIMIT_MESSAGE,
@@ -1543,9 +1549,19 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   ok(!appJs.includes("Trying themes is free"), "theme-free wording removed");
   ok(!appJs.includes("free in demo"), "no stale free-in-demo wording");
   ok(styles.includes(".demo-disabled"), "demo disabled styling present");
-  ok(appJs.includes("persistDemoUsed()"), "demo counter persists");
-  ok(appJs.includes('URL_PARAMS.get("reset") === "1") { demoUsed = 0'),
-    "seller reset refills demo changes");
+  ok(appJs.includes("let demoUsed = demoUsedAtPageLoad();"),
+    "demo counter starts fresh on each page load");
+  ok(!appJs.includes("persistDemoUsed"), "demo counter is not persisted");
+  ok(!appJs.includes("localStorage.getItem(DEMO_USED_KEY)"),
+    "demo counter never reads a lower persisted value");
+  ok(appJs.includes('localStorage.removeItem(key)'),
+    "legacy persisted demo counter keys are cleared");
+  ok(appJs.includes('window.addEventListener("pageshow"'),
+    "back/forward-cache restore starts demo at 15 again");
+  ok(appJs.includes("Every new page load starts again at 15"),
+    "demo copy explains fresh 15 on each page load");
+  ok(!appJs.includes("Resetting does not refill changes"),
+    "stale no-refill demo wording removed");
   // Themes wired through COLOR_THEMES (pink appears automatically).
   ok(appJs.includes("Object.entries(COLOR_THEMES)"), "swatches driven by COLOR_THEMES");
   ok(appJs.includes('data-action="color-theme"'), "theme swatch action wired");
