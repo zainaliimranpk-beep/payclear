@@ -57,7 +57,7 @@ domains are refused at sign-up.
    visitor's real data), clearly labelled as a demo, with **15 free
    changes on every fresh page load** — first open, reload and each new
    tab all start again at 15, whoever opens it. Only navbar/section
-   navigation is free. Every other
+   navigation and closing a popup with its × button are free. Every other
    button/toggle click counts once: Actual/Budgeted,
    calendar dates, colour palette, light/dark/system, share-link buttons,
    open/save/cancel, Undo and Reset included. Typing and scrolling are

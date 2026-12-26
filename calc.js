@@ -1112,9 +1112,10 @@ export function transactionStats(transactions) {
 /* ---------- v4: demo change limit + per-customer spaces ---------- */
 // Demo mode gives this many free changes on every fresh page load:
 // opening, reloading or opening a new tab always starts again at 15.
-// Within that open page, only main-navbar section navigation is free;
-// every other trusted button/toggle/control click counts once
-// (including colour palette and light/dark/system).
+// Within that open page, only main-navbar section navigation and
+// closing a popup/dialog with its × button are free; every other
+// trusted button/toggle/control click counts once (including colour
+// palette and light/dark/system).
 export const DEMO_CHANGE_LIMIT = 15;
 export const DEMO_LIMIT_MESSAGE =
   "You have reached the free limit. Kindly purchase from our store to access all features and the whole app.";
@@ -1127,11 +1128,22 @@ export const DEMO_COUNTED_CONTROL_KINDS = [
 export function demoControlDecision({
   demo = false, used = 0, trusted = true, kind = "none",
   inMainNav = false, inLimitPopup = false, isSkipLink = false,
+  isPopupClose = false,
 } = {}) {
   if (!demo || !trusted) return "ignore";
-  if (inMainNav || inLimitPopup || isSkipLink) return "free";
+  // Closing a popup/dialog with its × never spends a change, even at
+  // zero — the visitor must always be able to dismiss a popup.
+  if (inMainNav || inLimitPopup || isSkipLink || isPopupClose) return "free";
   if (!DEMO_COUNTED_CONTROL_KINDS.includes(kind)) return "free";
   return canDemoChange(used) ? "count" : "block";
+}
+
+// A click on a modal dialog's backdrop (the dialog element itself,
+// outside its box) is the same dismissal as its × button, so it is
+// free in the demo too. Clicks inside the box are not backdrop clicks.
+export function isDialogBackdropClick({ targetIsDialog = false, x = 0, y = 0, rect = null } = {}) {
+  if (!targetIsDialog || !rect) return false;
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
 }
 
 // A label click and the synthetic click it sends to its checkbox are one

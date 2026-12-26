@@ -966,6 +966,25 @@ eq(C.demoChangesLeft(C.nextDemoUsed(C.demoUsedAtPageLoad())), 14,
   eq(decide({ used: 15 }), "block", "16th click blocked at zero");
   eq(decide({ used: 15, kind: "toggle" }), "block", "toggle blocked at zero");
   eq(decide({ used: 15, inLimitPopup: true }), "free", "limit popup close/purchase free");
+  // Popup/dialog × close never deducts a change, at any count.
+  eq(decide({ isPopupClose: true }), "free", "popup X close free");
+  eq(decide({ isPopupClose: true, used: 14 }), "free", "popup X close free on last change");
+  eq(decide({ isPopupClose: true, used: 15 }), "free", "popup X close still free at zero");
+  eq(decide({ isPopupClose: true, used: 15, inLimitPopup: true }), "free",
+    "limit popup X close free at zero");
+  // Other dialog buttons are not the ×: they still count/block as before.
+  eq(decide({ isPopupClose: false }), "count", "other dialog button counts");
+  eq(decide({ isPopupClose: false, used: 15 }), "block", "other dialog button blocked at zero");
+  // Backdrop dismissal is the same free action as the ×; inside clicks are not.
+  const rect = { left: 100, right: 300, top: 100, bottom: 400 };
+  eq(C.isDialogBackdropClick({ targetIsDialog: true, x: 50, y: 200, rect }), true,
+    "backdrop click left of dialog closes free");
+  eq(C.isDialogBackdropClick({ targetIsDialog: true, x: 200, y: 500, rect }), true,
+    "backdrop click below dialog closes free");
+  eq(C.isDialogBackdropClick({ targetIsDialog: true, x: 200, y: 200, rect }), false,
+    "click inside dialog box is not backdrop");
+  eq(C.isDialogBackdropClick({ targetIsDialog: false, x: 50, y: 200, rect }), false,
+    "click on dialog content is not backdrop");
   eq(decide({ used: 15, isSkipLink: true }), "free", "skip link free at zero");
   eq(decide({ kind: "text" }), "free", "typing/clicking text field free");
   eq(decide({ kind: "none" }), "free", "background/scroll click free");
@@ -1541,11 +1560,21 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
     "demo-disabled", "DEMO_LIMIT_MESSAGE", "Purchase from our store",
     'document.addEventListener("click"', 'document.addEventListener("pointerdown"',
     'document.addEventListener("submit"', "guardDemoControlChange",
-    "Navbar/section navigation is free", "each colour or light/dark click counts",
+    "Navbar/section navigation and closing a popup with × are free", "each colour or light/dark click counts",
     '"goto-view"', '"goto-section"'])
     ok(appJs.includes(needle), `demo guard wiring contains "${needle}"`);
   ok(appJs.includes('data-action="color-theme"') && appJs.includes('data-action="theme-mode"'),
     "palette and light/dark are counted button actions");
+  // Popup × exemption wiring: marked in HTML, recognised in app.js,
+  // exempt from disable-at-zero, and its method="dialog" submit is free.
+  ok(indexHtml.includes('data-demo-free="popup-close"'), "sheet X marked demo-free in HTML");
+  ok(indexHtml.includes('class="icon-btn sheet-close"'), "sheet X carries sheet-close class");
+  for (const needle of ["isPopupCloseControl", "isPopupClose: isPopupCloseControl(control)",
+    "sheet-close-form", "isDialogBackdropClick", 'e.target === sheet',
+    '=== "dialog") return', "closing a popup with × are free"])
+    ok(appJs.includes(needle), `popup-close exemption wiring contains "${needle}"`);
+  ok(!appJs.includes('addEventListener("cancel"'),
+    "Escape dialog cancel is not intercepted/counted");
   ok(!appJs.includes("Trying themes is free"), "theme-free wording removed");
   ok(!appJs.includes("free in demo"), "no stale free-in-demo wording");
   ok(styles.includes(".demo-disabled"), "demo disabled styling present");
