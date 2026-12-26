@@ -18,8 +18,11 @@ are stored as people register; login only works for a stored account.
 - **The budget is never in the database.** Each user's numbers stay in
   their private local JSON/IndexedDB on their own device, in a space
   tied to their account, so two accounts on one browser never mix.
-  First login on a device that already has numbers copies them into
-  the account space once.
+  A newly-created account starts completely zero/empty (balance,
+  buffer, income, envelope limits and all lists); demo or other local
+  numbers are not copied into it. An existing account logging in on a
+  device with non-demo numbers copies them into its empty account
+  space once, and existing account data is never wiped.
 - **Demo link: no login.** `?demo=1` stays open for shoppers.
 - **Shared-budget link: no login for the recipient** to view it.
 - **Offline copy: no login scene at all** — the downloaded file just

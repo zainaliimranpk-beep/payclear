@@ -2,7 +2,7 @@
 // fully offline, but always try the network first for the shell so a
 // new deploy (e.g. demo counting fixes) reaches visitors promptly
 // instead of an old cached app.js running on.
-const CACHE = "payclear-v35";
+const CACHE = "payclear-v37";
 const ASSETS = [
   ".",
   "index.html",

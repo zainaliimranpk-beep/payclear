@@ -136,8 +136,12 @@ registered; wrong email/password gets one generic message.
 The budget is **never uploaded**. It stays in the user's private local
 JSON/IndexedDB on their device, in a per-account space (`acct-…`
 derived from the email), so two accounts on one browser never mix.
-First login on a device that already has numbers copies them into the
-account space once, so nothing is lost. Account email + Log out are in
+A newly-created account always starts completely zero/empty in its own
+account space — balance, buffer, income, envelope limits and every list
+are zero/empty, and demo or other local numbers are not copied in.
+For an existing account logging in on a device that already has
+non-demo numbers, those numbers are copied into its empty account
+space once, so nothing is lost; existing account data is never wiped. Account email + Log out are in
 the sidebar and **More > Share access & backup > Your account**.
 
 Exceptions, plainly: the **demo** (`?demo=1`) is never gated; a

@@ -3,8 +3,8 @@ import {
   COLOR_THEMES, CURRENCIES, DEMO_CHANGE_LIMIT, DEMO_LIMIT_MESSAGE, ETSY_LINK, SHARE_LINK_MAX,
   addDaysISO, applyBudgetTemplate, applyDebtPayment, applyExpense, applyIncome, archiveYear, billsToICS,
   actualEntriesForDate, calendarGrid, calendarItemsForDate, canDemoChange, catchMeUp, categoryActuals, computeSafe, cycleLifeGoalStatus,
-  calendarMonthTotals, debtExtraSimulation, debtPayoffEstimate, debtSummary, demoChangesLeft, demoLink, DEMO_URL, APP_URL,
-  debtOrder, defaultState, deleteCalendarEvent, deleteTransaction, demoState,
+  calendarMonthTotals, debtExtraSimulation, debtMinimumRemainingMinor, debtPayoffEstimate, debtSummary, demoChangesLeft, demoLink, DEMO_URL, APP_URL,
+  debtOrder, defaultState, freshAccountState, deleteCalendarEvent, deleteTransaction, demoState,
   editTransaction, envelopeStatus, friendlyDateLabel, filterTransactions, formatMoney, goalPlanner, incomeReceivedForSource,
   demoControlDecision, demoUsedAtPageLoad, insights, isDemoCloseControl, isDialogBackdropClick, isDuplicateDemoClick, lifeGoalMoney, lifeGoalMonthlyTotal, makeSpaceId, monthSummary, nextDemoUsed, nextPaydays, parseBackup, pauseCountdown, payBill,
   accountSpaceId, authGateDecision, canonicalAppRedirect, emailTypoGate, emailTypoHint, emailTypoSuggestion, isFreshState, isValidEmail, isValidPassword, validateEmail, personalLink, shouldShowOnboarding,
@@ -117,8 +117,8 @@ let installPrompt = null;
 let backupDismissed = false;
 let catchupDismissed = false;
 let missedDays = 0;
-let debtExtraMinor = 5000;
-let whatIfMinor = 2500;
+let debtExtraMinor = 0;
+let whatIfMinor = 0;
 let historyFilter = { query: "", type: "all", categoryId: "all", sort: "newest" };
 let updateReady = false;
 let lastSafeAnnounced = null;
@@ -1019,7 +1019,8 @@ function openEditDebt(id) {
       const x = s.debts.find((y) => y.id === id);
       if (x) { x.name = fd.get("name"); x.balanceMinor = toMinor(fd.get("balance") || 0);
         x.minimumMinor = toMinor(fd.get("minimum") || 0); x.apr = Number(fd.get("apr") || 0);
-        x.dueDate = fd.get("date") || x.dueDate; x.icon = fd.get("icon"); x.color = fd.get("color"); }
+        x.dueDate = fd.get("date") || x.dueDate; x.icon = fd.get("icon"); x.color = fd.get("color");
+        x.minimumPaid = x.balanceMinor <= 0 || debtMinimumRemainingMinor(x) <= 0; }
     });
   });
   $("#ed-delete").addEventListener("click", async () => {
@@ -1202,15 +1203,15 @@ function openOnboarding() {
       ${knownName ? "" : `<label class="field" for="ob-name">Your name (optional)</label>
       <input id="ob-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex" value="${esc(knownName)}">`}
       <label class="field" for="ob-balance">Current balance</label>
-      <input id="ob-balance" name="balance" type="number" inputmode="decimal" step="0.01" placeholder="e.g. 1000">
+      <input id="ob-balance" name="balance" type="number" inputmode="decimal" step="0.01" placeholder="0.00">
       <div class="two-col">
         <div>
           <label class="field" for="ob-payday">Next payday</label>
-          <input id="ob-payday" name="payday" type="date" value="${addDaysISO(todayISO(), 14)}">
+          <input id="ob-payday" name="payday" type="date" required>
         </div>
         <div>
           <label class="field" for="ob-pay">Pay amount (optional)</label>
-          <input id="ob-pay" name="pay" type="number" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 1800">
+          <input id="ob-pay" name="pay" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
         </div>
       </div>
       <div class="two-col">
@@ -1231,10 +1232,10 @@ function openOnboarding() {
         <div><label class="field" for="ob-bill-name">Bill name</label>
         <input id="ob-bill-name" name="billName" type="text" placeholder="e.g. Rent"></div>
         <div><label class="field" for="ob-bill-amount">Amount</label>
-        <input id="ob-bill-amount" name="billAmount" type="number" inputmode="decimal" min="0" step="0.01"></div>
+        <input id="ob-bill-amount" name="billAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div>
       </div>
       <label class="field" for="ob-bill-date">Bill due date</label>
-      <input id="ob-bill-date" name="billDate" type="date" value="${addDaysISO(todayISO(), 5)}">
+      <input id="ob-bill-date" name="billDate" type="date">
       <p style="margin-top:1rem"><button class="btn btn-big" type="submit">See my number</button></p>
     </form>
     <div class="stack">
@@ -1264,7 +1265,7 @@ function openOnboarding() {
       s.settings.name = String(fd.get("name") || "").trim() || knownName;
       s.account.balanceMinor = toMinor(fd.get("balance") || 0);
       s.account.startingBalanceMinor = s.account.balanceMinor;
-      s.account.nextPayday = fd.get("payday") || addDaysISO(todayISO(), 14);
+      s.account.nextPayday = fd.get("payday") || todayISO();
       s.account.payAmountMinor = toMinor(fd.get("pay") || 0);
       s.settings.payFrequency = fd.get("frequency") || "biweekly";
       s.settings.irregularIncome = s.settings.payFrequency === "irregular";
@@ -1491,7 +1492,7 @@ function renderDashboard() {
       ${kpi("Spent + bills", sum.spentMinor + sum.billsMinor, `${money(sum.spentMinor)} categories + ${money(sum.billsMinor)} bills`)}
       ${kpi("Saved", sum.savedMinor, "moved to funds")}
       ${kpi("Debt paid", sum.debtPaidMinor, "towards balances")}
-      ${kpi("Left this month", sum.leftMinor, "month income minus month outgoings")}
+      ${kpi("Left this month", sum.leftMinor, sum.untrackedMinor ? `income − outgoings ${sum.untrackedMinor > 0 ? "+" : "−"} ${money(Math.abs(sum.untrackedMinor))} catch-up` : "month income minus month outgoings")}
       ${kpi("Current balance", sum.balanceMinor, "right now")}
     </div>
     <p class="hint bridge-line">Why is this different from Today? <strong>Left this month</strong> is the whole
@@ -1594,7 +1595,7 @@ function renderEnvelopes() {
           : '<p class="empty">No entries this month.</p>') : ""}
         <form class="inline-form" data-envelope-budget="${c.id}">
           <label class="sr-only" for="env-budget-${c.id}">Monthly budget for ${esc(c.name)}</label>
-          <input id="env-budget-${c.id}" name="limit" type="number" inputmode="decimal" min="0" step="0.01" value="${toMajor(c.limitMinor)}">
+          <input id="env-budget-${c.id}" name="limit" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${c.limitMinor ? toMajor(c.limitMinor) : ""}">
           <button class="btn btn-small btn-soft" type="submit">Set budget</button>
         </form>
       </article>`;
@@ -1776,13 +1777,13 @@ function renderPlan() {
       <form id="plan-form">
         <div class="two-col">
           <div><label class="field" for="plan-balance">Balance</label>
-          <input id="plan-balance" name="balance" type="number" inputmode="decimal" step="0.01" value="${toMajor(state.account.balanceMinor)}"></div>
+          <input id="plan-balance" name="balance" type="number" inputmode="decimal" step="0.01" placeholder="0.00" value="${state.account.balanceMinor ? toMajor(state.account.balanceMinor) : ""}"></div>
           <div><label class="field" for="plan-buffer">Buffer</label>
-          <input id="plan-buffer" name="buffer" type="number" inputmode="decimal" min="0" step="0.01" value="${toMajor(state.settings.bufferMinor)}"></div>
+          <input id="plan-buffer" name="buffer" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${state.settings.bufferMinor ? toMajor(state.settings.bufferMinor) : ""}"></div>
           <div><label class="field" for="plan-payday">Next payday</label>
           <input id="plan-payday" name="payday" type="date" value="${state.account.nextPayday}"></div>
           <div><label class="field" for="plan-pay">Pay amount</label>
-          <input id="plan-pay" name="pay" type="number" inputmode="decimal" min="0" step="0.01" value="${toMajor(state.account.payAmountMinor)}"></div>
+          <input id="plan-pay" name="pay" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${state.account.payAmountMinor ? toMajor(state.account.payAmountMinor) : ""}"></div>
         </div>
         <label class="field" for="plan-frequency">Pay frequency</label>
         <select id="plan-frequency" name="frequency">
@@ -1893,7 +1894,7 @@ function renderPlan() {
         <input id="template-income" name="income" type="number" inputmode="decimal" min="0" step="0.01"
                value="${(() => { const srcTotal = state.incomeSources.reduce((a, x) => a + (x.expectedMinor || 0), 0);
                const monthly = srcTotal || (state.account.payAmountMinor ? state.account.payAmountMinor * (state.settings.payFrequency === "weekly" ? 4 : state.settings.payFrequency === "biweekly" ? 2 : 1) : 0);
-               return monthly ? toMajor(monthly) : ""; })()}">
+               return monthly ? toMajor(monthly) : ""; })()}" placeholder="0.00">
         <div class="chips">
           ${Object.entries(BUDGET_TEMPLATES).map(([id, tpl]) =>
             `<button type="submit" class="chip" name="template" value="${id}">${esc(tpl.label)}</button>`).join("")}
@@ -1995,7 +1996,7 @@ function renderGoals() {
         return ds.activeCount || ds.paymentsCount ? `<div class="insight-grid kpi-grid">
           <div class="insight"><span>Total debt</span><strong>${money(ds.totalMinor)}</strong><small>across ${ds.activeCount} debt${ds.activeCount === 1 ? "" : "s"}</small></div>
           <div class="insight"><span>Average interest</span><strong>${ds.weightedApr}%</strong><small>weighted by balance</small></div>
-          <div class="insight"><span>Monthly minimums</span><strong>${money(ds.minimumsMinor)}</strong><small>counted in your safe number</small></div>
+          <div class="insight"><span>Monthly minimums</span><strong>${money(ds.minimumsMinor)}</strong><small>every active debt, before or after payday</small></div>
           <div class="insight"><span>Payments logged</span><strong>${ds.paymentsCount}</strong><small>${money(ds.paymentsTotalMinor)} paid so far${ds.lastPaymentDate ? ` · last ${friendlyDate(ds.lastPaymentDate)}` : ""}</small></div>
         </div>` : ""; })()}
 <p class="muted">Choose an order. Minimums due <strong>before payday</strong> are counted in your safe number;
@@ -2009,7 +2010,7 @@ function renderGoals() {
           <span class="grow"><span class="cat-dot" style="background:${esc(d.color || "#9c3d2e")}" aria-hidden="true"></span><strong>${i + 1}. ${esc(d.icon || "◆")} ${esc(d.name)}</strong> · ${money(d.balanceMinor)} left
           ${i === 0 ? '<span class="badge badge-done">Focus first</span>' : ""}<br>
           <span class="muted">Minimum ${money(d.minimumMinor)} · due ${friendlyDate(d.dueDate, { overdue: !d.minimumPaid && d.balanceMinor > 0 })}${d.apr ? ` · ${d.apr}% interest` : ""}${(() => { const est = debtPayoffEstimate(d); return est.payoffDate ? ` · minimums only: clear around ${friendlyDate(est.payoffDate)}` : " · minimum alone does not clear this — extra payments help"; })()}</span>
-          ${d.minimumPaid ? '<span class="badge badge-done">Minimum paid</span>' : ""}</span>
+          ${d.minimumPaid ? '<span class="badge badge-done">Minimum paid</span>' : d.minimumPaidMinor ? `<span class="badge">${money(debtMinimumRemainingMinor(d))} of minimum left</span>` : ""}</span>
           ${d.minimumPaid ? "" : `<button type="button" class="btn btn-small" data-action="pay-debt-min" data-id="${d.id}">Pay minimum</button>`}
           <button type="button" class="btn btn-small btn-soft" data-action="track-debt" data-id="${d.id}">Pay extra</button>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit-debt" data-id="${d.id}">Edit</button>
@@ -2158,8 +2159,8 @@ function renderMore() {
             <input id="setup-name" name="name" type="text" autocomplete="name" placeholder="e.g. Alex"
                    value="${esc(state.settings.name || "")}"></div>
           <div><label class="field" for="setup-starting">Starting balance</label>
-            <input id="setup-starting" name="starting" type="number" inputmode="decimal" step="0.01"
-                   value="${toMajor(state.account.startingBalanceMinor || 0)}"></div>
+            <input id="setup-starting" name="starting" type="number" inputmode="decimal" step="0.01" placeholder="0.00"
+                   value="${state.account.startingBalanceMinor ? toMajor(state.account.startingBalanceMinor) : ""}"></div>
         </div>
         <p class="hint">Your name is only used for the greeting on Today. Starting balance is what you began with;
         saving a new one also sets your current balance to that amount, so only change it when setting up or starting fresh.
@@ -2754,7 +2755,7 @@ document.addEventListener("click", async (e) => {
     const debt = state.debts.find((d) => d.id === id);
     await mutate(`Minimum paid: ${debt?.name || "debt"}.`, (s) => {
       const d = s.debts.find((x) => x.id === id);
-      if (d) applyDebtPayment(s, id, Math.min(d.minimumMinor, d.balanceMinor));
+      if (d) applyDebtPayment(s, id, debtMinimumRemainingMinor(d));
     }, "Minimum paid. Steady progress.");
   }
   else if (action === "pause-buy" || action === "pause-drop" || action === "pause-wait") {
@@ -2976,7 +2977,7 @@ function bindForms() {
     await mutate("Debt added. Minimums now count in your number.", (s) => s.debts.push({
       id: uid(), name: f.get("name"), balanceMinor: toMinor(f.get("balance")),
       minimumMinor: toMinor(f.get("minimum") || 0), apr: Number(f.get("apr") || 0),
-      dueDate: f.get("date") || addDaysISO(todayISO(), 7), minimumPaid: false,
+      dueDate: f.get("date") || addDaysISO(todayISO(), 7), minimumPaid: false, minimumPaidMinor: 0,
       icon: f.get("icon") || "◆", color: f.get("color") || "#9c3d2e",
     })); });
 
@@ -3216,7 +3217,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
     overlay.setAttribute("aria-labelledby", "auth-title");
     document.body.appendChild(overlay);
     // Recovery code is shown ONCE. Require acknowledgement before entering.
-    const drawRecovery = (code, user) => {
+    const drawRecovery = (code, user, justRegistered = false) => {
       overlay.innerHTML = `
       <section class="card auth-card">
         <div class="brand" aria-label="ADHD planner 2027"><span class="brand-mark" aria-hidden="true">✓</span><span>ADHD planner 2027</span></div>
@@ -3243,7 +3244,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
         overlay.querySelector("#auth-recovery-done").disabled = !ev.target.checked;
       });
       overlay.querySelector("#auth-recovery-done").addEventListener("click", () => {
-        overlay.remove(); resolve(user);
+        overlay.remove(); resolve(justRegistered ? { ...user, justRegistered: true } : user);
       });
       overlay.querySelector("#auth-recovery-copy")?.focus();
     };
@@ -3389,7 +3390,7 @@ function showAuthGate({ note = "", allowFallback = false } = {}) {
                   name: mode === "register" ? String(f.get("name") || "").trim() : undefined }),
           });
           const body = await res.json().catch(() => ({}));
-          if (res.ok && body.user && body.recoveryCode) { rememberEmail(body.user.email); drawRecovery(body.recoveryCode, body.user); return; }
+          if (res.ok && body.user && body.recoveryCode) { rememberEmail(body.user.email); drawRecovery(body.recoveryCode, body.user, mode === "register"); return; }
           if (res.ok && body.user) { rememberEmail(body.user.email); overlay.remove(); resolve(body.user); return; }
           if (res.status === 501 || res.status === 502) {
             note = "The login service could not be reached just now, so you can continue without an account on this device.";
@@ -3420,11 +3421,16 @@ async function enterAccountSpace(user) {
   const acctId = accountSpaceId(user.email);
   if (!acctId) return;
   const existing = await storeGet("state", storageNames(acctId));
-  if (!existing) {
+  if (user.justRegistered) {
+    // A brand-new signup always starts at zero/empty in its own account
+    // space, even if this device/browser previously held demo or other
+    // local numbers. Those other spaces are left untouched.
+    await storeSet("state", freshAccountState(user.name || ""), storageNames(acctId));
+  } else if (!existing) {
     const sourceId = REQUESTED_SPACE_ID && REQUESTED_SPACE_ID !== "demo" &&
       !REQUESTED_SPACE_ID.startsWith("shared-") ? REQUESTED_SPACE_ID : null;
     const source = await storeGet("state", storageNames(sourceId));
-    if (source && (source.onboarded || (source.transactions || []).length)) {
+    if (source && !source.settings?.demo && (source.onboarded || (source.transactions || []).length)) {
       await storeSet("state", source, storageNames(acctId));
     }
   }

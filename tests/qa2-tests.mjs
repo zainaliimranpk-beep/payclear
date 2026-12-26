@@ -1006,7 +1006,7 @@ sec("journeys");
   for (const rollover of [true, false]) {
     const c = C.defaultState();
     c.settings.rollover = rollover;
-    const food = c.categories.find(x => x.id === "food"); // limit 30000
+    const food = c.categories.find(x => x.id === "food"); food.limitMinor = 30000; // user-set existing limit
     C.applyExpense(c, { amountMinor: 10000, categoryId: "food", date: "2027-01-10", note: "Jan food" });
     eq(C.rolledLimit(c, food, "2027-02"), rollover ? 50000 : 30000, `journeyC rollover=${rollover} Feb limit`);
     C.applyExpense(c, { amountMinor: 45000, categoryId: "food", date: "2027-02-10", note: "Feb food" });
@@ -1127,7 +1127,7 @@ sec("journeys");
   const prog = C.setupProgress(C.demoState("2026-12-24"));
   eq(prog.total, 8, "journeyF setup 8 steps");
   eq(prog.doneCount, 8, "journeyF demo setup complete");
-  eq(C.setupProgress(C.defaultState()).doneCount, 1, "journeyF fresh setup only categories done");
+  eq(C.setupProgress(C.defaultState()).doneCount, 0, "journeyF fresh setup nothing done");
   let status = "not-started";
   for (const want of ["in-progress", "done", "not-started"]) {
     status = C.cycleLifeGoalStatus(status);
@@ -1356,7 +1356,7 @@ sec("security-privacy");
     ok(text.includes("no bank details"), "summary privacy line");
     ok(!/password|token|iban/i.test(text), "summary no credential words");
     const neg = C.defaultState();
-    neg.account.balanceMinor = 1000; neg.account.nextPayday = C.addDaysISO(TODAY, 5);
+    neg.account.balanceMinor = 1000; neg.account.nextPayday = C.addDaysISO(TODAY, 5); neg.settings.bufferMinor = 5000;
     ok(C.shareSummaryText(neg, TODAY).includes("short by"), "summary negative wording");
     ok(!/failed|overspent/i.test(C.shareSummaryText(neg, TODAY)), "summary no shaming words");
   }
@@ -1757,8 +1757,8 @@ sec("overnight2-planner-edges");
     const s = C.defaultState(); mutate(s);
     const prog = C.setupProgress(s);
     eq(prog.steps.find((x) => x.id === id).done, true, `setup step ${id} flips on`);
-    eq(prog.doneCount, 2, `setup step ${id} count = categories + itself`);
-    eq(prog.percent, 25, `setup step ${id} percent 25`);
+    eq(prog.doneCount, 1, `setup step ${id} count = itself only`);
+    eq(prog.percent, 13, `setup step ${id} percent 13`);
   }
   { // categories step off when every limit is zero; whitespace name stays off
     const s = C.defaultState(); s.categories.forEach((c) => { c.limitMinor = 0; }); s.settings.name = "   ";
@@ -1860,7 +1860,7 @@ sec("overnight2-planner-edges");
     eq(h.activeMonths, 2, "yearlyHighlights two active months"); }
   // shareSummaryText: negative safe, top-3 unpaid bills sorted, paid excluded
   { const s = C.defaultState();
-    s.account.balanceMinor = -1000; s.account.nextPayday = "2027-01-05"; s.settings.name = "  Ayesha ";
+    s.account.balanceMinor = -1000; s.account.nextPayday = "2027-01-05"; s.settings.name = "  Ayesha "; s.settings.bufferMinor = 5000;
     s.bills = [
       { id: "b2", name: "Rent", amountMinor: 50000, dueDate: "2027-01-02", paid: false },
       { id: "b1", name: "Net", amountMinor: 3000, dueDate: "2026-12-28", paid: false },
@@ -2694,14 +2694,14 @@ sec("overnight4-calc-properties");
     const r = C.remainingToBudget(s, "2026-12");
     eq(r.expectedMinor, 350000, "remainingToBudget expected sums sources");
     eq(r.receivedMinor, 320000, "remainingToBudget received this month only");
-    eq(r.budgetedMinor, 75000, "remainingToBudget budgeted default categories");
-    eq(r.remainingMinor, 275000, "remainingToBudget remaining");
+    eq(r.budgetedMinor, 0, "remainingToBudget fresh envelope budgets zero");
+    eq(r.remainingMinor, 350000, "remainingToBudget remaining");
     eq(C.incomeReceivedForSource(s, "job", "2026-12"), 300000, "incomeReceived job Dec");
     eq(C.incomeReceivedForSource(s, "job", "2026-11"), 9999, "incomeReceived job Nov");
     eq(C.incomeReceivedForSource(s, "ghost", "2026-12"), 0, "incomeReceived unknown source 0");
     const ms = C.monthSummary(s, "2026-12");
     eq([ms.incomeMinor, ms.spentMinor, ms.billsMinor, ms.savedMinor, ms.debtPaidMinor, ms.outMinor, ms.leftMinor, ms.count],
-      [320000, 40000, 10000, 15000, 5000, 70000, 250000, 7], "monthSummary Dec exact (untracked counted, not in out)");
+      [320000, 40000, 10000, 15000, 5000, 70000, 249223, 7], "monthSummary Dec exact (untracked -7.77 in left, not in out)");
     eq(C.monthSummary(s, "2026-10").count, 0, "monthSummary empty month count 0"); }
   // parseBackup: malformed shapes throw, partial shapes get defaults.
   for (const bad of ["not json", "null", "42", "\"text\"", "[]", "{}", "{\"state\":null}", "{\"state\":{\"account\":{}}}", "{\"state\":{\"settings\":{}}}"])
@@ -2710,7 +2710,7 @@ sec("overnight4-calc-properties");
       bills: "nope", transactions: null, categories: [], goals: {}, monthNotes: [1, 2], version: 1 }));
     eq(restored.account.balanceMinor, 777, "parseBackup keeps balance");
     eq(restored.settings.currency, "PKR", "parseBackup keeps currency");
-    eq(restored.settings.bufferMinor, 5000, "parseBackup defaults buffer");
+    eq(restored.settings.bufferMinor, 0, "parseBackup defaults buffer zero");
     eq(restored.bills, [], "parseBackup non-array bills -> []");
     eq(restored.transactions, [], "parseBackup null transactions -> []");
     eq(restored.categories.length, 5, "parseBackup empty categories -> defaults");

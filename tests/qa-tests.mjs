@@ -34,6 +34,10 @@ function base(over = {}) {
   s.account.balanceMinor = 100000;
   s.account.nextPayday = "2027-01-03"; // 10 days after TODAY
   s.account.payAmountMinor = 180000;
+  // Existing-user fixture: envelope limits the user set themselves.
+  // A fresh account starts with every limit at zero (tested separately).
+  const limits = { food: 30000, travel: 10000, home: 15000, fun: 10000, other: 10000 };
+  for (const c of s.categories) c.limitMinor = limits[c.id] || 0;
   return Object.assign(s, over);
 }
 function bill(id, amountMinor, dueDate, extra = {}) {
@@ -804,7 +808,7 @@ sec("more-history-yearly");
   eq(s.yearArchives.length, 1, "re-archive replaces not duplicates");
 }
 {
-  eq(C.setupProgress(C.defaultState()).doneCount, 1, "setup default only categories done");
+  eq(C.setupProgress(C.defaultState()).doneCount, 0, "setup fresh account nothing prefilled done");
   const demo = C.setupProgress(C.demoState(TODAY));
   eq(demo.doneCount, 8, "setup demo all done");
   eq(demo.percent, 100, "setup demo percent");
@@ -1696,6 +1700,178 @@ const swJs = read("sw.js"), offlineHtml = read("offline/ADHD-planner.html");
   ok(indexHtml.includes('aria-label'), "aria labels in shell");
   ok(styles.includes("prefers-reduced-motion"), "reduced motion respected");
   ok(/font-size:\s*1[6-9]px|font-size:\s*1rem/.test(styles) || styles.includes("16px"), "body text >= 16px rule present");
+}
+
+
+sec("fresh-account-zero");
+{
+  const fresh = C.freshAccountState("New User");
+  eq(fresh.settings.name, "New User", "fresh account keeps only signup name");
+  eq(fresh.settings.demo, false, "fresh account is not demo");
+  eq(fresh.settings.bufferMinor, 0, "fresh account buffer zero not 50");
+  eq([fresh.account.balanceMinor, fresh.account.payAmountMinor, fresh.account.startingBalanceMinor], [0,0,0], "fresh account balances and income zero");
+  for (const key of ["bills","transactions","goals","debts","pauseList","monthSnapshots","incomeSources","lifeGoals","calendarEvents","yearArchives"])
+    eq(fresh[key], [], `fresh account ${key} empty`);
+  eq(fresh.monthNotes, {}, "fresh account month notes empty");
+  ok(fresh.categories.length > 0, "fresh account category names available");
+  ok(fresh.categories.every(c => c.limitMinor === 0), "fresh account every envelope limit zero");
+  eq(C.computeSafe(fresh).safeMinor, 0, "fresh account safe-to-spend zero");
+  eq(fresh.account.nextPayday, C.todayISO(), "fresh account no invented future payday");
+  eq(C.setupProgress(fresh).doneCount, 1, "fresh named account only optional name setup done");
+  eq(C.setupProgress(C.freshAccountState()).doneCount, 0, "fresh unnamed account no setup prefilled");
+  const demo = C.demoState(TODAY);
+  eq([demo.settings.demo, demo.account.balanceMinor, demo.settings.bufferMinor], [true,100000,5000], "demo seeded balance and buffer unchanged");
+  ok(demo.bills.length > 0 && demo.transactions.length > 0 && demo.goals.length > 0 && demo.debts.length > 0, "demo seeded lists unchanged");
+  ok(demo.categories.every(c => c.limitMinor > 0), "demo envelope limits unchanged");
+  const existing = C.defaultState();
+  existing.onboarded = true; existing.settings.bufferMinor = 4321;
+  existing.account.balanceMinor = 98765; existing.account.payAmountMinor = 123400;
+  existing.categories[0].limitMinor = 22200;
+  existing.bills = [{ id:"keep-bill", name:"Keep", amountMinor:1111, dueDate:TODAY, paid:false, repeat:"monthly" }];
+  existing.transactions = [{ id:"keep-tx", type:"spent", amountMinor:222, categoryId:"food", date:TODAY, note:"Keep" }];
+  const restoredExisting = C.parseBackup(JSON.stringify({ state: existing }));
+  eq([restoredExisting.settings.bufferMinor, restoredExisting.account.balanceMinor, restoredExisting.account.payAmountMinor, restoredExisting.categories[0].limitMinor], [4321,98765,123400,22200], "existing user numeric data preserved");
+  eq([restoredExisting.bills[0].id, restoredExisting.transactions[0].id], ["keep-bill","keep-tx"], "existing user bills and history preserved");
+  for (const needle of ["justRegistered", "freshAccountState(user.name", "!source.settings?.demo", "let whatIfMinor = 0", "let debtExtraMinor = 0"])
+    ok(appJs.includes(needle), `fresh signup wiring contains ${needle}`);
+  for (const gone of ['placeholder="e.g. 1000"', 'placeholder="e.g. 1800"'])
+    ok(!appJs.includes(gone), `guided setup sample number removed ${gone}`);
+  ok(appJs.includes('id="ob-payday" name="payday" type="date" required'), "guided setup payday starts blank");
+  ok(appJs.includes('id="ob-bill-date" name="billDate" type="date">'), "guided setup bill date starts blank");
+}
+
+/* ============ Addition QA: end-to-end money reconciliation ============ */
+sec("addition-reconciliation");
+{
+  // Exact scenario (major units): opening 2,000; buffer 100; payday Jan 15.
+  // Income 1,800 + 250; spending 120+30+45+20; rent bill 400 paid;
+  // savings 180+40; debt 70+10. Every dashboard total below is hand-added.
+  const s = C.freshAccountState("QA");
+  s.onboarded = true;
+  s.account.balanceMinor = 200000;
+  s.account.nextPayday = "2027-01-15";
+  s.settings.bufferMinor = 10000;
+  const limits = { food:50000, travel:20000, home:30000, fun:10000, other:10000 };
+  for (const c of s.categories) c.limitMinor = limits[c.id];
+  s.incomeSources = [
+    { id:"main", name:"Main", expectedMinor:180000, repeat:"monthly" },
+    { id:"side", name:"Side", expectedMinor:30000, repeat:"monthly" },
+  ];
+  s.goals = [
+    { id:"emergency", name:"Emergency", targetMinor:100000, savedMinor:20000, plannedMinor:30000, plannedMovedMinor:0 },
+    { id:"holiday", name:"Holiday", targetMinor:60000, savedMinor:10000, plannedMinor:10000, plannedMovedMinor:0 },
+  ];
+  s.debts = [
+    { id:"card", name:"Card", balanceMinor:60000, minimumMinor:5000, dueDate:"2027-01-10", minimumPaid:false, minimumPaidMinor:0, apr:0 },
+    { id:"store", name:"Store", balanceMinor:20000, minimumMinor:2500, dueDate:"2027-01-20", minimumPaid:false, minimumPaidMinor:0, apr:0 },
+  ];
+  s.bills = [
+    { id:"rent", name:"Rent", amountMinor:40000, dueDate:"2027-01-05", paid:false, paidAt:null, repeat:"monthly" },
+    { id:"phone", name:"Phone", amountMinor:4000, dueDate:"2027-01-12", paid:false, paidAt:null, repeat:"monthly" },
+    { id:"internet", name:"Internet", amountMinor:6000, dueDate:"2027-01-20", paid:false, paidAt:null, repeat:"monthly" },
+  ];
+  const mainTx = C.trackEntry(s, { type:"income", amountMinor:180000, targetId:"main", date:"2027-01-01", note:"Main pay" });
+  const sideTx = C.trackEntry(s, { type:"income", amountMinor:25000, targetId:"side", date:"2027-01-03", note:"Side pay" });
+  const foodTx = C.trackEntry(s, { type:"spending", amountMinor:12000, targetId:"food", date:"2027-01-02", note:"Groceries" });
+  C.trackEntry(s, { type:"spending", amountMinor:3000, targetId:"food", date:"2027-01-04", note:"Market" });
+  const travelTx = C.trackEntry(s, { type:"spending", amountMinor:4500, targetId:"travel", date:"2027-01-04", note:"Bus" });
+  C.trackEntry(s, { type:"spending", amountMinor:2000, targetId:"fun", date:"2027-01-06", note:"Cinema" });
+  C.payBill(s, "rent", "2027-01-05");
+  const emergencyTx = C.trackEntry(s, { type:"savings", amountMinor:18000, targetId:"emergency", date:"2027-01-06" });
+  const holidayTx = C.trackEntry(s, { type:"savings", amountMinor:4000, targetId:"holiday", date:"2027-01-07" });
+  const cardTx = C.trackEntry(s, { type:"debt", amountMinor:7000, targetId:"card", date:"2027-01-08" });
+  C.trackEntry(s, { type:"debt", amountMinor:1000, targetId:"store", date:"2027-01-08" });
+
+  eq(s.account.balanceMinor, 313500, "addition balance 2000+2050-215-400-220-80=3135");
+  const safe = C.computeSafe(s, "2027-01-01");
+  eq([safe.balanceMinor, safe.billsMinor, safe.savingsMinor, safe.debtMinor, safe.bufferMinor],
+     [313500,4000,18000,0,10000], "addition safe reserves phone40 + savings180 + debt0 + buffer100");
+  eq([safe.safeMinor, safe.days, safe.perDayMinor], [281500,14,20107], "addition safe 2815 over 14 days = 201.07/day");
+  const month = C.monthSummary(s, "2027-01");
+  eq([month.incomeMinor, month.spentMinor, month.billsMinor, month.savedMinor, month.debtPaidMinor, month.outMinor, month.leftMinor, month.count],
+     [205000,21500,40000,22000,8000,91500,113500,11], "addition month totals reconcile");
+  eq(200000 + month.leftMinor, s.account.balanceMinor, "addition opening + month left = current balance");
+  eq(C.categoryActuals(s, "2027-01"), { food:15000, travel:4500, fun:2000 }, "addition envelope actuals by category");
+  eq(s.categories.map(c => { const e=C.envelopeStatus(s,c,"2027-01"); return [e.spentMinor,e.budgetMinor,e.remainingMinor]; }),
+     [[15000,50000,35000],[4500,20000,15500],[0,30000,30000],[2000,10000,8000],[0,10000,10000]],
+     "addition every envelope spent/budget/remaining");
+  const rb = C.remainingToBudget(s, "2027-01");
+  eq([rb.expectedMinor, rb.receivedMinor, rb.budgetedMinor, rb.plannedMinor, rb.remainingMinor],
+     [210000,205000,120000,120000,90000], "addition remaining-to-budget expected/received/budgeted");
+  eq(s.goals.map(g => [g.savedMinor, g.plannedMinor-g.plannedMovedMinor]), [[38000,12000],[14000,6000]],
+     "addition savings saved and planned-left per fund");
+  eq(s.debts.map(d => [d.balanceMinor, d.minimumPaid]), [[53000,true],[19000,false]], "addition debt balances and minimum flags");
+  const ds = C.debtSummary(s);
+  eq([ds.totalMinor, ds.minimumsMinor, ds.paymentsCount, ds.paymentsTotalMinor], [72000,7500,2,8000],
+     "addition debt summary totals");
+  ok(s.bills.some(b => b.name==="Rent" && b.dueDate==="2027-02-05" && !b.paid), "addition paid monthly rent rolls to Feb 5");
+
+  // Edits/deletes: food 120->150, delete travel 45, side income 250->300,
+  // delete holiday savings 40, card debt payment 70->40 (below 50 minimum).
+  C.editTransaction(s, foodTx.id, { amountMinor:15000 });
+  C.deleteTransaction(s, travelTx.id);
+  C.editTransaction(s, sideTx.id, { amountMinor:30000 });
+  C.deleteTransaction(s, holidayTx.id);
+  C.editTransaction(s, cardTx.id, { amountMinor:4000 });
+  eq(s.account.balanceMinor, 327000, "addition after edits/deletes balance 3270");
+  const safe2 = C.computeSafe(s, "2027-01-01");
+  eq([safe2.billsMinor, safe2.savingsMinor, safe2.debtMinor, safe2.safeMinor, safe2.perDayMinor],
+     [4000,22000,1000,290000,20714], "addition after edits safe reserves phone40+savings220+debt-minimum-left10+buffer100");
+  const month2 = C.monthSummary(s, "2027-01");
+  eq([month2.incomeMinor, month2.spentMinor, month2.billsMinor, month2.savedMinor, month2.debtPaidMinor, month2.outMinor, month2.leftMinor, month2.count],
+     [210000,20000,40000,18000,5000,83000,127000,9], "addition after edits month totals reconcile");
+  eq(200000 + month2.leftMinor, s.account.balanceMinor, "addition after edits opening + month left = balance");
+  eq(C.categoryActuals(s, "2027-01"), { food:18000, fun:2000 }, "addition after edits envelope actuals");
+  eq(s.goals.map(g => [g.savedMinor, g.plannedMinor-g.plannedMovedMinor]), [[38000,12000],[10000,10000]],
+     "addition after delete savings fund restored");
+  eq(s.debts.map(d => [d.balanceMinor, d.minimumPaid, d.minimumPaidMinor]), [[56000,false,4000],[19000,false,1000]],
+     "addition edited debt payment restores balance and minimum-left");
+
+  // Pay then delete the phone bill: safe must not change either way.
+  C.payBill(s, "phone", "2027-01-12");
+  eq([s.account.balanceMinor, C.computeSafe(s,"2027-01-01").safeMinor], [323000,290000], "addition paying reserved phone bill keeps safe");
+  const phoneTx = s.transactions.find(t => t.type==="bill" && t.billId==="phone");
+  C.deleteTransaction(s, phoneTx.id);
+  eq([s.account.balanceMinor, C.computeSafe(s,"2027-01-01").safeMinor, s.bills.find(b=>b.id==="phone").paid],
+     [327000,290000,false], "addition deleting phone payment restores bill and safe");
+
+  // Partial debt minimums accumulate: 30 + 30 covers a 50 minimum.
+  const p = C.freshAccountState(); p.account.balanceMinor=100000; p.account.nextPayday="2027-01-15";
+  p.debts=[{ id:"d", name:"Card", balanceMinor:60000, minimumMinor:5000, dueDate:"2027-01-10", minimumPaid:false, minimumPaidMinor:0, apr:0 }];
+  const p1=C.applyDebtPayment(p,"d",3000,"2027-01-02");
+  eq([p.account.balanceMinor,p.debts[0].balanceMinor,C.computeSafe(p,"2027-01-01").debtMinor,C.computeSafe(p,"2027-01-01").safeMinor],
+     [97000,57000,2000,95000], "addition partial minimum 30 reserves only 20 more");
+  const p2=C.applyDebtPayment(p,"d",3000,"2027-01-03");
+  eq([p.account.balanceMinor,p.debts[0].balanceMinor,p.debts[0].minimumPaid,C.computeSafe(p,"2027-01-01").safeMinor],
+     [94000,54000,true,94000], "addition partial minimums 30+30 cover 50 minimum");
+  C.deleteTransaction(p,p2.id);
+  eq([p.account.balanceMinor,p.debts[0].minimumPaid,C.computeSafe(p,"2027-01-01").debtMinor],
+     [97000,false,2000], "addition deleting one partial minimum restores 20 reserve");
+
+  // Savings moved beyond planned amount: editing 150->120 still covers plan 100.
+  const g = C.freshAccountState(); g.account.balanceMinor=100000; g.account.nextPayday="2027-01-15";
+  g.goals=[{ id:"g", name:"Fund", targetMinor:100000, savedMinor:0, plannedMinor:10000, plannedMovedMinor:0 }];
+  const gtx=C.transferToSavings(g,"g",15000,"2027-01-02");
+  C.editTransaction(g,gtx.id,{ amountMinor:12000 });
+  eq([g.account.balanceMinor,g.goals[0].savedMinor,g.goals[0].plannedMovedMinor,C.computeSafe(g,"2027-01-01").savingsMinor],
+     [88000,12000,10000,0], "addition savings edit above plan keeps planned fully moved");
+
+  // Calendar undo removes its history entry, so month totals reverse too.
+  g.calendarEvents=[{ id:"e", title:"Save", type:"savings", amountMinor:8000, date:"2027-01-05", repeat:"none", done:false, applied:false, goalId:"g" }];
+  C.setCalendarEventDone(g,"e",true);
+  eq([g.account.balanceMinor,C.monthSummary(g,"2027-01").savedMinor], [80000,20000], "addition calendar savings applied to balance and month");
+  C.setCalendarEventDone(g,"e",false);
+  eq([g.account.balanceMinor,g.goals[0].savedMinor,C.monthSummary(g,"2027-01").savedMinor,g.transactions.length],
+     [88000,12000,12000,1], "addition calendar undo reverses balance, goal, month and history");
+
+  // Catch-me-up difference is part of month left, so balance reconciles.
+  const u=C.freshAccountState(); u.account.balanceMinor=10000;
+  C.catchMeUp(u,13000,"2027-01-02");
+  const um=C.monthSummary(u,"2027-01");
+  eq([um.untrackedMinor,um.leftMinor,10000+um.leftMinor], [3000,3000,13000], "addition untracked +30 included in month left");
+  C.catchMeUp(u,11000,"2027-01-03");
+  eq([C.monthSummary(u,"2027-01").untrackedMinor,C.monthSummary(u,"2027-01").leftMinor], [1000,1000],
+     "addition untracked +30 then -20 nets +10");
 }
 
 /* ============ Summary ============ */

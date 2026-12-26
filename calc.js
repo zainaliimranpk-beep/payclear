@@ -82,7 +82,7 @@ export function defaultState() {
     onboarded: false,
     settings: {
       currency: "USD",
-      bufferMinor: 5000,
+      bufferMinor: 0,
       theme: "system",
       accent: "green",
       payFrequency: "biweekly",
@@ -108,11 +108,11 @@ export function defaultState() {
     bills: [],
     transactions: [],
     categories: [
-      { id: "food", name: "Food", limitMinor: 30000, icon: "✿", color: "#2f6b4f" },
-      { id: "travel", name: "Travel", limitMinor: 10000, icon: "☀", color: "#4a86c9" },
-      { id: "home", name: "Home", limitMinor: 15000, icon: "■", color: "#c97b4a" },
-      { id: "fun", name: "Fun", limitMinor: 10000, icon: "★", color: "#c04a7a" },
-      { id: "other", name: "Other", limitMinor: 10000, icon: "●", color: "#7a6fc0" },
+      { id: "food", name: "Food", limitMinor: 0, icon: "✿", color: "#2f6b4f" },
+      { id: "travel", name: "Travel", limitMinor: 0, icon: "☀", color: "#4a86c9" },
+      { id: "home", name: "Home", limitMinor: 0, icon: "■", color: "#c97b4a" },
+      { id: "fun", name: "Fun", limitMinor: 0, icon: "★", color: "#c04a7a" },
+      { id: "other", name: "Other", limitMinor: 0, icon: "●", color: "#7a6fc0" },
     ],
     goals: [],
     debts: [],
@@ -126,9 +126,19 @@ export function defaultState() {
   };
 }
 
+// The exact state for a newly-created personal account: every money
+// value is zero and every list is empty. Demo sample data is built
+// separately by demoState() and never used here.
+export function freshAccountState(name = "") {
+  const s = defaultState();
+  s.settings.name = String(name || "").trim();
+  s.account.nextPayday = todayISO(); // no invented future payday
+  return s;
+}
+
 // A brand-new, unset-up budget: no balance entered yet and nothing
 // recorded. The UI shows a gentle setup prompt for this instead of a
-// shortfall alarm caused only by the default buffer.
+// shortfall alarm before they have entered anything.
 export function isFreshState(state) {
   return Boolean(state) && !state.settings?.demo &&
     !(state.account?.balanceMinor) &&
@@ -282,6 +292,23 @@ export function billsDueBeforePayday(state) {
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
 
+// Debt minimums can be paid in several smaller payments. Track how much
+// of this period's minimum has actually been paid so safe-to-spend only
+// reserves the part still owing, never the full minimum twice.
+export function debtMinimumPaidMinor(debt) {
+  if (Number.isFinite(debt?.minimumPaidMinor)) return Math.max(0, debt.minimumPaidMinor);
+  return debt?.minimumPaid ? Math.max(0, debt.minimumMinor || 0) : 0;
+}
+export function debtMinimumRemainingMinor(debt) {
+  if (!debt || debt.balanceMinor <= 0) return 0;
+  return Math.max(0, Math.min(debt.minimumMinor || 0, debt.balanceMinor + debtMinimumPaidMinor(debt)) - debtMinimumPaidMinor(debt));
+}
+function refreshDebtMinimum(debt) {
+  debt.minimumPaidMinor = Math.max(0, debt.minimumPaidMinor || 0);
+  debt.minimumPaid = debt.balanceMinor <= 0 || debtMinimumRemainingMinor(debt) <= 0;
+  return debt;
+}
+
 export function computeSafe(state, today = todayISO()) {
   const balanceMinor = state.account.balanceMinor || 0;
   const dueBills = billsDueBeforePayday(state);
@@ -294,9 +321,9 @@ export function computeSafe(state, today = todayISO()) {
   );
 
   const dueDebts = state.debts.filter(
-    (d) => !d.minimumPaid && d.balanceMinor > 0 && d.dueDate < state.account.nextPayday
+    (d) => debtMinimumRemainingMinor(d) > 0 && d.dueDate < state.account.nextPayday
   );
-  const debtMinor = dueDebts.reduce((sum, d) => sum + Math.min(d.minimumMinor || 0, d.balanceMinor), 0);
+  const debtMinor = dueDebts.reduce((sum, d) => sum + debtMinimumRemainingMinor(d), 0);
 
   const bufferMinor = state.settings.bufferMinor || 0;
   const safeMinor = balanceMinor - billsMinor - savingsMinor - debtMinor - bufferMinor;
@@ -439,7 +466,11 @@ export function parseBackup(text) {
     transactions: Array.isArray(state.transactions) ? state.transactions : [],
     categories: Array.isArray(state.categories) && state.categories.length ? state.categories : base.categories,
     goals: Array.isArray(state.goals) ? state.goals : [],
-    debts: Array.isArray(state.debts) ? state.debts : [],
+    debts: Array.isArray(state.debts) ? state.debts.map((d) => refreshDebtMinimum({
+      ...d,
+      minimumPaidMinor: Number.isFinite(d?.minimumPaidMinor) ? d.minimumPaidMinor
+        : d?.minimumPaid ? Math.max(0, d.minimumMinor || 0) : 0,
+    })) : [],
     pauseList: Array.isArray(state.pauseList) ? state.pauseList : [],
     monthSnapshots: Array.isArray(state.monthSnapshots) ? state.monthSnapshots : [],
     incomeSources: Array.isArray(state.incomeSources) ? state.incomeSources : [],
@@ -519,7 +550,7 @@ export function applyIncome(state, { amountMinor, date = todayISO(), note = "Inc
     state.account.nextPayday = nextPaydayAfter(state.account.nextPayday, state.settings.payFrequency);
     // Planned savings for the new period start fresh.
     for (const g of state.goals) g.plannedMovedMinor = 0;
-    for (const d of state.debts) if (d.balanceMinor > 0) d.minimumPaid = false;
+    for (const d of state.debts) if (d.balanceMinor > 0) { d.minimumPaid = false; d.minimumPaidMinor = 0; }
   }
   return tx;
 }
@@ -528,9 +559,11 @@ export function transferToSavings(state, goalId, amountMinor, date = todayISO())
   const goal = state.goals.find((g) => g.id === goalId);
   if (!goal || amountMinor <= 0) return null;
   goal.savedMinor += amountMinor;
-  goal.plannedMovedMinor = Math.min(goal.plannedMinor || 0, (goal.plannedMovedMinor || 0) + amountMinor);
+  const plannedAppliedMinor = Math.min(amountMinor,
+    Math.max(0, (goal.plannedMinor || 0) - (goal.plannedMovedMinor || 0)));
+  goal.plannedMovedMinor = (goal.plannedMovedMinor || 0) + plannedAppliedMinor;
   state.account.balanceMinor -= amountMinor;
-  const tx = { id: uid(), type: "savings", amountMinor, categoryId: "other", date, note: `Saved: ${goal.name}`, goalId };
+  const tx = { id: uid(), type: "savings", amountMinor, plannedAppliedMinor, categoryId: "other", date, note: `Saved: ${goal.name}`, goalId };
   state.transactions.unshift(tx);
   return tx;
 }
@@ -547,12 +580,18 @@ export function deleteTransaction(state, txId) {
     const goal = state.goals.find((g) => g.id === tx.goalId);
     if (goal) {
       goal.savedMinor = Math.max(0, goal.savedMinor - tx.amountMinor);
-      goal.plannedMovedMinor = Math.max(0, (goal.plannedMovedMinor || 0) - tx.amountMinor);
+      const plannedApplied = Number.isFinite(tx.plannedAppliedMinor) ? tx.plannedAppliedMinor
+        : Math.min(tx.amountMinor, goal.plannedMovedMinor || 0);
+      goal.plannedMovedMinor = Math.max(0, (goal.plannedMovedMinor || 0) - plannedApplied);
     }
   }
   if (tx.type === "debt" && tx.debtId) {
     const debt = state.debts.find((d) => d.id === tx.debtId);
-    if (debt) { debt.balanceMinor += tx.amountMinor; debt.minimumPaid = false; }
+    if (debt) {
+      debt.balanceMinor += tx.amountMinor;
+      debt.minimumPaidMinor = Math.max(0, debtMinimumPaidMinor(debt) - tx.amountMinor);
+      refreshDebtMinimum(debt);
+    }
   }
   if (tx.type === "bill") {
     // Deleting a bill payment un-pays the bill, so it counts again.
@@ -586,16 +625,25 @@ export function editTransaction(state, txId, { amountMinor, categoryId, date, no
     const goal = state.goals.find((g) => g.id === tx.goalId);
     if (goal) {
       goal.savedMinor = Math.max(0, goal.savedMinor + delta);
-      goal.plannedMovedMinor = Math.max(0, Math.min(goal.plannedMinor || 0,
-        (goal.plannedMovedMinor || 0) + delta));
+      const oldPlanned = Number.isFinite(tx.plannedAppliedMinor) ? tx.plannedAppliedMinor
+        : Math.min(tx.amountMinor, goal.plannedMovedMinor || 0);
+      const otherPlanned = Math.max(0, (goal.plannedMovedMinor || 0) - oldPlanned);
+      tx.plannedAppliedMinor = Math.min(amountMinor,
+        Math.max(0, (goal.plannedMinor || 0) - otherPlanned));
+      goal.plannedMovedMinor = otherPlanned + tx.plannedAppliedMinor;
     }
   }
   if (tx.type === "debt" && tx.debtId) {
     const debt = state.debts.find((d) => d.id === tx.debtId);
     if (debt) {
       debt.balanceMinor = Math.max(0, debt.balanceMinor - delta);
-      if (amountMinor < (debt.minimumMinor || 0) && debt.balanceMinor > 0) debt.minimumPaid = false;
+      debt.minimumPaidMinor = Math.max(0, debtMinimumPaidMinor(debt) + delta);
+      refreshDebtMinimum(debt);
     }
+  }
+  if (tx.type === "bill" && tx.billId) {
+    const bill = state.bills.find((b) => b.id === tx.billId);
+    if (bill?.paid) { bill.amountMinor = amountMinor; bill.paidAt = date || bill.paidAt; if (note) bill.name = note; }
   }
   tx.amountMinor = amountMinor;
   if (categoryId) tx.categoryId = categoryId;
@@ -670,7 +718,7 @@ export function upcomingTimeline(state, today = todayISO(), horizonDays = 30) {
     if (!b.paid && b.dueDate <= end) items.push({ kind: "bill", id: b.id, name: b.name, amountMinor: b.amountMinor, date: b.dueDate, overdue: b.dueDate < today });
   }
   for (const d of state.debts) {
-    if (!d.minimumPaid && d.balanceMinor > 0 && d.dueDate <= end) items.push({ kind: "debt", id: d.id, name: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date: d.dueDate, overdue: d.dueDate < today });
+    if (debtMinimumRemainingMinor(d) > 0 && d.dueDate <= end) items.push({ kind: "debt", id: d.id, name: `${d.name} minimum`, amountMinor: debtMinimumRemainingMinor(d), date: d.dueDate, overdue: d.dueDate < today });
   }
   if (state.account.nextPayday <= end) {
     items.push({ kind: "payday", id: "payday", name: "Payday", amountMinor: state.account.payAmountMinor || 0, date: state.account.nextPayday, overdue: state.account.nextPayday < today });
@@ -832,7 +880,7 @@ export function shiftMonth(monthPrefix, delta) {
 }
 
 export function monthSummary(state, monthPrefix) {
-  let incomeMinor = 0, spentMinor = 0, billsMinor = 0, savedMinor = 0, debtPaidMinor = 0, count = 0;
+  let incomeMinor = 0, spentMinor = 0, billsMinor = 0, savedMinor = 0, debtPaidMinor = 0, untrackedMinor = 0, count = 0;
   for (const tx of state.transactions) {
     if (!tx.date.startsWith(monthPrefix)) continue;
     count++;
@@ -841,11 +889,12 @@ export function monthSummary(state, monthPrefix) {
     else if (tx.type === "bill") billsMinor += tx.amountMinor;
     else if (tx.type === "savings") savedMinor += tx.amountMinor;
     else if (tx.type === "debt") debtPaidMinor += tx.amountMinor;
+    else if (tx.type === "untracked") untrackedMinor += tx.signedMinor || 0;
   }
   const outMinor = spentMinor + billsMinor + savedMinor + debtPaidMinor;
   return {
-    month: monthPrefix, incomeMinor, spentMinor, billsMinor, savedMinor, debtPaidMinor,
-    outMinor, leftMinor: incomeMinor - outMinor, balanceMinor: state.account.balanceMinor, count,
+    month: monthPrefix, incomeMinor, spentMinor, billsMinor, savedMinor, debtPaidMinor, untrackedMinor,
+    outMinor, leftMinor: incomeMinor - outMinor + untrackedMinor, balanceMinor: state.account.balanceMinor, count,
   };
 }
 
@@ -920,7 +969,8 @@ export function applyDebtPayment(state, debtId, amountMinor, date = todayISO(), 
   const paid = Math.min(amountMinor, debt.balanceMinor);
   if (paid <= 0) return null;
   debt.balanceMinor -= paid;
-  if (paid >= (debt.minimumMinor || 0) || debt.balanceMinor === 0) debt.minimumPaid = true;
+  debt.minimumPaidMinor = debtMinimumPaidMinor(debt) + paid;
+  refreshDebtMinimum(debt);
   state.account.balanceMinor -= paid;
   const tx = { id: uid(), type: "debt", amountMinor: paid, categoryId: "other", date,
     note: note || `Debt payment: ${debt.name}`, debtId };
@@ -965,48 +1015,81 @@ export function trackEntry(state, { type, amountMinor, targetId = "", date = tod
   return tx;
 }
 
-// Calendar planning entries. Marking done applies the money once; unmarking reverses it.
+// Calendar planning entries. Marking done applies the money once and
+// records the exact history entry it created; unmarking deletes that
+// entry through deleteTransaction(), so balance, goal/debt state and
+// every month/history total reverse together and always reconcile.
 export function setCalendarEventDone(state, eventId, done) {
   const ev = state.calendarEvents.find((e) => e.id === eventId);
   if (!ev) return null;
   if (done && !ev.applied && ev.amountMinor > 0 && ev.type !== "note") {
-    ev.appliedAmountMinor = ev.amountMinor;
+    let tx = null;
     if (ev.type === "income") {
       state.account.balanceMinor += ev.amountMinor;
-      state.transactions.unshift({ id: uid(), type: "income", amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title });
+      tx = { id: uid(), type: "income", amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title, calendarEventId: ev.id };
+      state.transactions.unshift(tx);
     } else if (ev.type === "savings" && ev.goalId) {
-      if (!transferToSavings(state, ev.goalId, ev.amountMinor, ev.date)) ev.appliedAmountMinor = 0;
+      tx = transferToSavings(state, ev.goalId, ev.amountMinor, ev.date);
+      if (tx) { tx.note = ev.title; tx.calendarEventId = ev.id; }
     } else if (ev.type === "debt" && ev.debtId) {
-      const paidTx = applyDebtPayment(state, ev.debtId, ev.amountMinor, ev.date, ev.title);
-      ev.appliedAmountMinor = paidTx ? paidTx.amountMinor : 0;
+      tx = applyDebtPayment(state, ev.debtId, ev.amountMinor, ev.date, ev.title);
+      if (tx) tx.calendarEventId = ev.id;
+    } else if (ev.type === "savings" || ev.type === "debt") {
+      tx = null; // missing target: no phantom money movement
     } else {
       state.account.balanceMinor -= ev.amountMinor;
-      state.transactions.unshift({ id: uid(), type: ev.type === "bill" ? "bill" : "spent",
-        amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title });
+      tx = { id: uid(), type: ev.type === "bill" ? "bill" : "spent",
+        amountMinor: ev.amountMinor, categoryId: "other", date: ev.date, note: ev.title, calendarEventId: ev.id };
+      state.transactions.unshift(tx);
     }
+    ev.appliedAmountMinor = tx ? tx.amountMinor : 0;
+    ev.appliedTxId = tx ? tx.id : null;
     ev.applied = true;
     const next = nextOccurrence(ev.date, ev.repeat);
-    if (next) state.calendarEvents.push({ ...ev, id: uid(), date: next, done: false, applied: false });
+    if (next) {
+      const copy = { ...ev, id: uid(), date: next, done: false, applied: false };
+      delete copy.appliedAmountMinor;
+      delete copy.appliedTxId;
+      state.calendarEvents.push(copy);
+    }
   }
   if (!done && ev.applied) {
-    // Reverse exactly what was applied (a debt payment may have been
-    // capped at the remaining balance). History entry can be deleted.
     const applied = ev.appliedAmountMinor ?? ev.amountMinor;
-    if (ev.type === "income") state.account.balanceMinor -= applied;
-    else state.account.balanceMinor += applied;
-    if (ev.type === "savings" && ev.goalId) {
-      const g = state.goals.find((x) => x.id === ev.goalId);
-      if (g) {
-        g.savedMinor = Math.max(0, g.savedMinor - applied);
-        g.plannedMovedMinor = Math.max(0, (g.plannedMovedMinor || 0) - applied);
-      }
+    let tx = ev.appliedTxId ? state.transactions.find((t) => t.id === ev.appliedTxId) : null;
+    if (!tx && applied > 0) {
+      // Events applied by older versions have no recorded tx id. Find
+      // the matching history entry so undo still reconciles totals.
+      const type = ev.type === "spent" ? "spent" : ev.type;
+      tx = state.transactions.find((t) => t.type === type && t.date === ev.date &&
+        t.amountMinor === applied &&
+        (!ev.goalId || t.goalId === ev.goalId) &&
+        (!ev.debtId || t.debtId === ev.debtId));
     }
-    if (ev.type === "debt" && ev.debtId) {
-      const d = state.debts.find((x) => x.id === ev.debtId);
-      if (d) { d.balanceMinor += applied; d.minimumPaid = false; }
+    if (tx) deleteTransaction(state, tx.id);
+    else if (applied > 0 && !ev.appliedTxId) {
+      // No history entry exists (very old/corrupt state): reverse the
+      // balance and linked goal/debt directly, as before.
+      if (ev.type === "income") state.account.balanceMinor -= applied;
+      else state.account.balanceMinor += applied;
+      if (ev.type === "savings" && ev.goalId) {
+        const g = state.goals.find((x) => x.id === ev.goalId);
+        if (g) {
+          g.savedMinor = Math.max(0, g.savedMinor - applied);
+          g.plannedMovedMinor = Math.max(0, (g.plannedMovedMinor || 0) - applied);
+        }
+      }
+      if (ev.type === "debt" && ev.debtId) {
+        const d = state.debts.find((x) => x.id === ev.debtId);
+        if (d) {
+          d.balanceMinor += applied;
+          d.minimumPaidMinor = Math.max(0, debtMinimumPaidMinor(d) - applied);
+          refreshDebtMinimum(d);
+        }
+      }
     }
     ev.applied = false;
     delete ev.appliedAmountMinor;
+    delete ev.appliedTxId;
   }
   ev.done = done;
   return ev;
@@ -1045,7 +1128,7 @@ export function calendarItemsForDate(state, date, today = todayISO()) {
   for (const b of state.bills) if (b.dueDate === date)
     items.push({ kind: "bill", id: b.id, title: b.name, amountMinor: b.amountMinor, date, done: b.paid, source: "bill", overdue: !b.paid && date < today });
   for (const d of state.debts) if (d.dueDate === date && d.balanceMinor > 0)
-    items.push({ kind: "debt", id: d.id, title: `${d.name} minimum`, amountMinor: Math.min(d.minimumMinor, d.balanceMinor), date, done: d.minimumPaid, source: "debt", overdue: !d.minimumPaid && date < today });
+    items.push({ kind: "debt", id: d.id, title: `${d.name} minimum`, amountMinor: debtMinimumRemainingMinor(d) || Math.min(d.minimumMinor || 0, d.balanceMinor + debtMinimumPaidMinor(d)), date, done: d.minimumPaid, source: "debt", overdue: !d.minimumPaid && date < today });
   for (const ev of state.calendarEvents) if (ev.date === date)
     items.push({ kind: ev.type, id: ev.id, title: ev.title, amountMinor: ev.amountMinor, date, done: ev.done, source: "event", overdue: false });
   if (state.account.nextPayday === date)
